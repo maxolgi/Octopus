@@ -52,8 +52,8 @@ static const char* ATTR_LABELS[10] = {"VEL", "PIT", "LEN", "STR", "POS", "DIR", 
 static const char* MUT_LABELS[10] = {"TGGL", "SOLO", "CLR", "RND", "FLT", "RMX", "EFF", "ZOOM", "CPY", "PST"};
 static const char* MIX_LABELS[16] = {"MIX", "SEL", "ATR", "VOL", "PAN", "MOD", "EXP", "U0", "U1", "U2", "U3", "U4", "U5", "MUT", "EDT", "ESC"};
 
-// Circle keys: clockwise from top (keymap.md), with LED coordinates from
-// the web GUI "cm" table.
+// Center cluster: PAGE on top, GRID+STEP and TRK+PLAY pairs, MAP below
+// (mirrors the hardware's center button arrangement)
 struct CircleKey {
 	int key;
 	const char* label;
@@ -75,10 +75,19 @@ static const CircleKey INNER_RING[16] = {
 	{222, "SSEL", 1, 15, 0}, {221, "SMOD", 0, 15, 7}, {212, "C", 0, 15, 6}, {211, "C#", 0, 15, 5},
 	{210, "D",  0, 15, 4}, {209, "D#", 0, 15, 3}, {208, "E",  0, 15, 2}, {217, "F", 0, 15, 1},
 };
-// Center cluster: 2 rows x 3
+// Center cluster: PAGE top, GRID/STEP + TRK/PLAY pairs, MAP bottom
 static const CircleKey CENTER[6] = {
 	{218, "GRID", 0, 16, 0}, {219, "PAGE", 0, 16, 1}, {220, "TRK", 0, 16, 4},
 	{227, "STEP", 0, 16, 2}, {228, "MAP",  0, 16, 3}, {229, "PLAY", 0, 16, 5},
+};
+// (dx, dy) per CENTER entry: GRID, PAGE, TRK, STEP, MAP, PLAY
+static const float CENTER_POS[6][2] = {
+	{-46.f, -18.f},  // GRID
+	{-22.f, -37.f},  // PAGE
+	{-46.f, 1.f},    // TRK
+	{2.f,   -18.f},  // STEP
+	{-22.f, 20.f},   // MAP
+	{2.f,   1.f},    // PLAY
 };
 // Side bow (chords), 2 rows x 4
 static const CircleKey CHORDS[8] = {
@@ -265,13 +274,12 @@ void SurfaceWidget::buildTables() {
 		keys_.push_back(b);
 	}
 
-	// Center cluster: 3 x 2
+	// Center cluster: PAGE top, GRID/STEP + TRK/PLAY pairs, MAP bottom
 	for (int i = 0; i < 6; i++) {
-		int col = i % 3, row = i / 3;
 		KeyButton b;
 		b.key = CENTER[i].key;
 		b.label = CENTER[i].label;
-		b.r = math::Rect(CIRCLE_CX - 54.f + col * 36.f, CIRCLE_CY - 17.f + row * 18.f, 34.f, 16.f);
+		b.r = math::Rect(CIRCLE_CX + CENTER_POS[i][0], CIRCLE_CY + CENTER_POS[i][1], 44.f, 16.f);
 		b.ledSet = CENTER[i].ledSet;
 		b.ledRow = CENTER[i].ledRow;
 		b.ledBit = CENTER[i].ledBit;
