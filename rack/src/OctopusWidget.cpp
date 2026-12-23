@@ -29,12 +29,13 @@ static const float MIX_Y = 316.f;
 static const float MIX_H = 18.f;
 
 static const float CIRCLE_CX = 862.f;
-static const float CIRCLE_CY = 168.f;
+// Aligned with the matrix center (between tracks 4 and 5)
+static const float CIRCLE_CY = 175.f;
 static const float R_OUT = 130.f;
 static const float R_IN = 78.f;
 
 static const float CHORD_X = 748.f;
-static const float CHORD_Y[2] = {314.f, 332.f};
+static const float CHORD_Y[2] = {318.f, 336.f};;
 static const float CHORD_W = 34.f;
 static const float CHORD_H = 14.f;
 static const float CHORD_PITCH = 44.f;
