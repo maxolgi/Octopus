@@ -266,7 +266,7 @@ void SurfaceWidget::buildTables() {
 		KeyButton b;
 		b.key = INNER_RING[i].key;
 		b.label = INNER_RING[i].label;
-		b.r = math::Rect(c.x - 11.f, c.y - 7.f, 22.f, 14.f);
+		b.r = math::Rect(c.x - 10.f, c.y - 8.f, 20.f, 16.f);
 		b.ledSet = INNER_RING[i].ledSet;
 		b.ledRow = INNER_RING[i].ledRow;
 		b.ledBit = INNER_RING[i].ledBit;
