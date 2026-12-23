@@ -73,10 +73,13 @@ static volatile long g_notes_on = 0;
 static volatile long g_notes_off = 0;
 static volatile long g_clocks = 0;
 static volatile long g_other = 0;
+static volatile long g_channels_seen = 0;
 static volatile int g_first_note[3] = {-1, -1, -1};
 
 static void tap_cb(int type, int val0, int val1, int val2) {
     if (type == 0) {                  /* NOTE */
+        if (val0 >= 1 && val0 <= 64)
+            __sync_or_and_fetch(&g_channels_seen, 1L << (val0 - 1));
         if (val2 > 0) {
             if (__sync_fetch_and_add(&g_notes_on, 1) == 0) {
                 g_first_note[0] = val0; g_first_note[1] = val1; g_first_note[2] = val2;
@@ -244,7 +247,40 @@ int main(void) {
         pthread_mutex_unlock(&mir_lock);
     }
 
-    usleep(4500000);
+    usleep(2500000);
+    long on_int = g_notes_on;
+
+    /* --- EXT clock: per-track channels + external drive ------------- */
+    printf("state loaded: %d, default track ch: %d\n",
+           oct_state_was_loaded(), oct_track_midi_channel(0));
+    if (!oct_state_was_loaded()) {
+        /* fresh engine: give tracks unique channels like the Rack plugin */
+        for (i = 0; i < 10; i++)
+            oct_set_track_midi_channel(i, i + 1);
+        printf("assigned track channels 1-10, track 0 now: %d\n",
+               oct_track_midi_channel(0));
+    }
+
+    /* EXT mode with no pulses: internal drive must stop (no new notes) */
+    oct_send_osc(pkt, pack_i(pkt, "/clocksource", 2));
+    usleep(1000000);
+    long on_frozen = g_notes_on - on_int;
+    printf("EXT, no pulses: %ld new notes (expect 0)\n", on_frozen);
+
+    /* Inject 24-PPQN clocks at ~156 BPM (16 ms interval) */
+    for (i = 0; i < 150; i++) {
+        oct_send_midi_realtime(0xF8);
+        usleep(16000);
+    }
+    long on_ext = g_notes_on - on_int - on_frozen;
+    printf("EXT, injected clocks: %ld new notes\n", on_ext);
+
+    /* Back to INT */
+    oct_send_osc(pkt, pack_i(pkt, "/clocksource", 1));
+    usleep(1000000);
+    long on_back = g_notes_on - on_int - on_frozen - on_ext;
+    printf("INT resumed: %ld new notes\n", on_back);
+    printf("clock source now: %d\n", oct_clock_source());
 
     long on = g_notes_on, off = g_notes_off, cl = g_clocks, ot = g_other;
     long mir = g_mir_frames, tr = g_transport_frames;
@@ -252,8 +288,12 @@ int main(void) {
     printf("tap:      notes_on=%ld notes_off=%ld clocks=%ld other=%ld\n", on, off, cl, ot);
     printf("frames:   /mir=%ld /transport=%ld\n", mir, tr);
     printf("1st note: ch=%d pitch=%d vel=%d\n", g_first_note[0], g_first_note[1], g_first_note[2]);
+    printf("channels seen: ch1=%ld ch2=%ld (tracks 0,1 after assignment)\n",
+           g_channels_seen & 1, (g_channels_seen >> 1) & 1);
 
-    int ok = (on > 0) && (cl > 0) && (mir > 0);
+    int ok = (on > 0) && (cl > 0) && (mir > 0)
+             && (on_frozen == 0) && (on_ext > 0) && (on_back > 0)
+             && ((g_channels_seen & 3) == 3);
     printf("%s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }

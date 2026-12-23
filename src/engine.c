@@ -175,19 +175,25 @@ static void *sequencer_thread_func(void *arg) {
          * to the same next_ttc value, so they stay in sync.
          *
          * The firmware's own clock send (Intr_TMR.h) is skipped on Linux
-         * via #ifndef __linux__. */
+         * via #ifndef __linux__. In EXT clock mode no clock is sent here:
+         * the sequencer is driven by oct_send_midi_realtime(), which
+         * echoes incoming clocks when passthrough is on. */
         {
             unsigned char next_ttc = (G_TTC_abs_value % 12) + 1;
             if (next_ttc % 2 == 1) {
-                if (G_clock_source == INT ||
-                    (G_clock_source == EXT && MIDICLOCK_PASSTHROUGH == TRUE)) {
+                if (G_clock_source == INT) {
                     MIDI_send(MIDI_CLOCK, MIDICLOCK_CLOCK, 0, 0);
                 }
             }
         }
 
         cyg_scheduler_lock();
-        driveSequencer();
+        if (G_clock_source != EXT) {
+            /* EXT mode: the sequencer advances on injected clock pulses
+             * (oct_send_midi_realtime), like Timer1_DSR does nothing on
+             * external clock in the original firmware. */
+            driveSequencer();
+        }
         cyg_scheduler_unlock();
     }
 
@@ -240,11 +246,11 @@ void save_state(const char *filepath) {
     fprintf(stderr, "save_state: saved %u pages + grid to '%s'\n", MAX_NROF_PAGES, filepath);
 }
 
+int g_oct_state_loaded = 0;
+
 static void load_state(const char *filepath) {
     FILE *f = fopen(filepath, "rb");
-    if (!f) return;
-
-    extern void PersPageImport(const card8*, size_t, Pagestruct*);
+    if (!f) return;    extern void PersPageImport(const card8*, size_t, Pagestruct*);
     extern void PersGridImport(const card8*, size_t);
 
     char tag[4];
@@ -276,6 +282,8 @@ static void load_state(const char *filepath) {
 
     fclose(f);
     fprintf(stderr, "engine: state loaded (%d pages, grid=%d)\n", pages_loaded, grid_loaded);
+    if (pages_loaded > 0 || grid_loaded > 0)
+        g_oct_state_loaded = 1;
 }
 
 /* ============================================================ */
@@ -283,7 +291,6 @@ static void load_state(const char *filepath) {
 /* ============================================================ */
 
 static int engine_started = 0;
-
 int oct_engine_start(const oct_engine_opts_t *opts) {
     oct_engine_opts_t def;
     unsigned int pvalue = 0;
@@ -378,6 +385,99 @@ int oct_engine_running(void) {
 
 int oct_engine_wants_quit(void) {
     return main_running == 0;
+}
+
+int oct_state_was_loaded(void) {
+    return g_oct_state_loaded;
+}
+
+int oct_clock_source(void) {
+    return G_clock_source;
+}
+
+/* Per-track MIDI channel — the MCH attribute in midi_send_event's val0
+ * encoding (1-16 out_A, 17-32 out_B, 33-48 out_A, 49-64 out_B). The
+ * player sends notes on attr_MCH + event_offset[ATTR_MIDICH]. */
+int oct_track_midi_channel(int track) {
+    int ch;
+    Trackstruct* t;
+    if (track < 0 || track >= MATRIX_NROF_ROWS) return -1;
+    cyg_scheduler_lock();
+    t = Page_repository[GRID_CURSOR].Track[track];
+    ch = t->attr_MCH + t->event_offset[ATTR_MIDICH];
+    cyg_scheduler_unlock();
+    return ch;
+}
+
+void oct_set_track_midi_channel(int track, int channel) {
+    if (track < 0 || track >= MATRIX_NROF_ROWS) return;
+    if (channel < 1 || channel > 64) return;
+    cyg_scheduler_lock();
+    Page_repository[GRID_CURSOR].Track[track]->attr_MCH = channel;
+    cyg_scheduler_unlock();
+    Page_requestRefresh();
+}
+
+/* External clock pulse: echo (passthrough), measure tempo, and drive the
+ * sequencer twice per 24-PPQN MIDI clock byte (48-PPQN internal rate).
+ * Mirrors G_midi_interpret_REALTIME()'s CLOCK case without the E7T
+ * hardware-timer access, which does not exist on this platform. */
+static void oct_ext_clock_pulse(void) {
+    static long long last_ns = 0;
+    static double pulse_ticks[8];
+    static int pulse_ix = 0;
+    struct timespec now;
+    long long ns;
+    unsigned char i;
+
+    if (G_clock_source != EXT) return;
+
+    /* Echo to MIDI out when slaved with passthrough (firmware behavior) */
+    if (MIDICLOCK_PASSTHROUGH == TRUE) {
+        MIDI_send(MIDI_CLOCK, MIDICLOCK_CLOCK, 0, 0);
+    }
+
+    /* Tempo: same 8-pulse averaging as MIDI_IN_interpreter.h */
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    ns = (long long)now.tv_sec * 1000000000LL + now.tv_nsec;
+    if (last_ns != 0) {
+        double ticks = (double)(ns - last_ns) * (double)TIMER_TICKS_PER_SEC / 1e9;
+        pulse_ticks[pulse_ix++] = ticks;
+        if (pulse_ix >= 8) {
+            double avg = 0, beat_ticks;
+            unsigned bpm;
+            pulse_ix = 0;
+            for (i = 0; i < 8; i++) avg += pulse_ticks[i];
+            avg /= 8;
+            if (avg > 0) {
+                beat_ticks = avg * 24;
+                bpm = (unsigned)(((double)TIMER_TICKS_PER_SEC * 60 + beat_ticks / 2) / beat_ticks);
+                if (bpm >= MIN_TEMPO && bpm <= MAX_TEMPO && bpm != G_master_tempo) {
+                    G_master_tempo = bpm;
+                    G_TIMER_REFILL_update();
+                }
+            }
+        }
+    }
+    last_ns = ns;
+
+    /* Drive the sequencer: 2 internal ticks per MIDI clock byte */
+    cyg_scheduler_lock();
+    driveSequencer();
+    driveSequencer();
+    cyg_scheduler_unlock();
+}
+
+void oct_send_midi_realtime(unsigned char byte) {
+    if (byte == MIDICLOCK_CLOCK) {
+        oct_ext_clock_pulse();
+    } else {
+        /* START/CONTINUE/STOP — same interpreter as MIDI-in. It checks
+         * G_clock_source == EXT itself and touches no hardware timers. */
+        cyg_scheduler_lock();
+        G_midi_interpret_REALTIME(byte);
+        cyg_scheduler_unlock();
+    }
 }
 
 void oct_set_midi_callback(oct_midi_cb_t cb) {

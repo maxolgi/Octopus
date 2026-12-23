@@ -52,13 +52,34 @@ void oct_set_frame_callback(oct_frame_cb_t cb);
 
 /* MIDI tap (hosted): observe every event the firmware hands to the MIDI
  * backend (same arguments as midi_send_event). Fires on the sequencer
- * thread, possibly under the scheduler lock — must not block. Types:
- * 0=note, 1=pgmch, 2=cc, 3=clock, 4=bender, 6=pressure. For notes,
- * val0 is the encoded channel (1-16 out_A, 17-32 out_B, 33-48 out_A,
- * 49-64 out_B), val1 pitch, val2 velocity (0 = note-off). Independent
- * of the ALSA/winmm device state. */
+ * thread, possibly under the scheduler lock — must not block. Independent
+ * of the ALSA/winmm device state. Types: 0=note, 1=pgmch, 2=cc, 3=clock,
+ * 4=bender, 6=pressure. For notes, val0 is the encoded channel (1-16
+ * out_A, 17-32 out_B, 33-48 out_A, 49-64 out_B), val1 pitch, val2
+ * velocity (0 = note-off). */
 typedef void (*oct_midi_cb_t)(int type, int val0, int val1, int val2);
 void oct_set_midi_callback(oct_midi_cb_t cb);
+
+/* Per-track MIDI channel (the MCH attribute, in the same val0 encoding
+ * as above). Used to attribute tap note events to tracks — the mapping
+ * is only unique if tracks are assigned distinct channels (the firmware
+ * default is channel 1 for all tracks). Thread-safe: scheduler lock. */
+int  oct_track_midi_channel(int track);   /* track 0-9; -1 out of range */
+void oct_set_track_midi_channel(int track, int channel);
+
+/* 1 when a state file was loaded at engine start (vs. fresh defaults) */
+int  oct_state_was_loaded(void);
+
+/* Current clock source: 0=OFF, 1=INT, 2=EXT */
+int  oct_clock_source(void);
+
+/* Inject a MIDI realtime byte (0xF8 clock, 0xFA start, 0xFB continue,
+ * 0xFC stop) — the same interpretation path as MIDI-in. In EXT clock
+ * mode clock pulses drive the sequencer (2 internal ticks per pulse)
+ * and the tempo is re-measured; in INT mode pulses are ignored. Echoes
+ * to the MIDI tap when passthrough is enabled. Thread-safe: takes the
+ * scheduler lock — do not call from a realtime audio thread. */
+void oct_send_midi_realtime(unsigned char byte);
 
 #ifdef __cplusplus
 }
