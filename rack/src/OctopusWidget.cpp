@@ -87,7 +87,7 @@ static const CircleKey CHORDS[8] = {
 
 // --- colors ---
 
-static const NVGcolor PANEL_BG = {0.92f, 0.90f, 0.86f, 1.f};
+static const NVGcolor PANEL_BG = color::WHITE;
 static const NVGcolor PANEL_EDGE = {0.16f, 0.15f, 0.13f, 1.f};
 static const NVGcolor BTN_BG = {0.20f, 0.19f, 0.17f, 1.f};
 static const NVGcolor BTN_EDGE = {0.08f, 0.07f, 0.06f, 1.f};
