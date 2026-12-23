@@ -97,8 +97,6 @@ static const NVGcolor LED_GREEN = {0.19f, 0.72f, 0.19f, 1.f};
 static const NVGcolor LED_YELLOW = {0.88f, 0.75f, 0.19f, 1.f};
 static const NVGcolor LABEL_FG = {0.78f, 0.77f, 0.74f, 1.f};
 static const NVGcolor PANEL_FG = {0.26f, 0.25f, 0.23f, 1.f};
-static const NVGcolor KNOB_BG = {0.23f, 0.22f, 0.20f, 1.f};
-static const NVGcolor KNOB_RING = {0.10f, 0.10f, 0.09f, 1.f};
 
 // --- font ---
 
@@ -143,19 +141,46 @@ static void drawLed(NVGcontext* vg, math::Vec c, float radius, int state) {
 	nvgFill(vg);
 }
 
-static void drawKnob(NVGcontext* vg, math::Vec c, float radius) {
+// Hex-nut encoder knob — like the Octopus hardware and the web GUI's
+// .knob-cap: pointy-top hexagon, diagonal metallic gradient, drop
+// shadow, rotating ±20° per detent.
+static void hexPath(NVGcontext* vg, float r) {
+	for (int i = 0; i < 6; i++) {
+		float a = -M_PI / 2.f + i * (M_PI / 3.f);
+		float x = r * cosf(a);
+		float y = r * sinf(a);
+		if (i == 0)
+			nvgMoveTo(vg, x, y);
+		else
+			nvgLineTo(vg, x, y);
+	}
+	nvgClosePath(vg);
+}
+
+static void drawKnob(NVGcontext* vg, math::Vec c, float radius, float angle) {
+	nvgSave(vg);
+	nvgTranslate(vg, c.x, c.y);
+	nvgRotate(vg, angle * M_PI / 180.f);
+
+	// Drop shadow
 	nvgBeginPath(vg);
-	nvgCircle(vg, c.x, c.y, radius);
-	nvgFillColor(vg, KNOB_BG);
+	nvgTranslate(vg, 0, 1.5f);
+	hexPath(vg, radius);
+	nvgTranslate(vg, 0, -1.5f);
+	nvgFillColor(vg, nvgRGBA(0, 0, 0, 60));
 	nvgFill(vg);
-	nvgStrokeColor(vg, KNOB_RING);
-	nvgStrokeWidth(vg, 1.5f);
+
+	// Nut with metallic gradient
+	nvgBeginPath(vg);
+	hexPath(vg, radius);
+	NVGpaint grad = nvgLinearGradient(vg, -radius, -radius, radius, radius,
+		nvgRGB(0xec, 0xec, 0xec), nvgRGB(0xa8, 0xa8, 0xa8));
+	nvgFillPaint(vg, grad);
+	nvgFill(vg);
+	nvgStrokeColor(vg, nvgRGB(0x88, 0x88, 0x88));
+	nvgStrokeWidth(vg, 1.f);
 	nvgStroke(vg);
-	// position marker
-	nvgBeginPath(vg);
-	nvgCircle(vg, c.x, c.y - radius * 0.55f, 1.6f);
-	nvgFillColor(vg, LABEL_FG);
-	nvgFill(vg);
+	nvgRestore(vg);
 }
 
 // ============================================================
@@ -312,6 +337,19 @@ void SurfaceWidget::sendKey(int key, int press) {
 void SurfaceWidget::sendRotary(int index, int dir) {
 	uint8_t buf[64];
 	oscSend(buf, oscRotary(buf, index, dir));
+	// Visual feedback: the nut turns 20° per detent, like the web GUI
+	for (RotaryDef& r : rotaries_) {
+		if (r.index == index)
+			r.angle += (dir == 2) ? 20.f : -20.f;
+	}
+	requestRepaint();
+}
+
+// Widget-local visual state changed (nut rotation) — re-render even if
+// the MIR has not. Called on the UI thread only.
+void SurfaceWidget::requestRepaint() {
+	if (auto* fb = dynamic_cast<MirFramebuffer*>(getParent()))
+		fb->dirty = true;
 }
 
 void SurfaceWidget::sendSave() {
@@ -485,12 +523,15 @@ void SurfaceWidget::drawMatrix(NVGcontext* vg) {
 		snprintf(tn, sizeof(tn), "%d", r);
 		drawText(vg, TRACKNO_X, y + 13, 9, tn, PANEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 
-		// Left MIX rotary
-		drawKnob(vg, math::Vec(LROT_X, y + 13), 11.f);
-
-		// Right attribute rotary + label
-		drawKnob(vg, math::Vec(RROT_X, y + 13), 11.f);
+		// Right attribute rotary label (nut drawn below, from rotaries_)
 		drawText(vg, RROT_LBL_X, y + 13, 7, ATTR_LABELS[r], PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+	}
+
+	// Hex-nut encoder knobs (TPO is drawn in the bottom bar)
+	for (const RotaryDef& r : rotaries_) {
+		if (r.index == 0)
+			continue;
+		drawKnob(vg, r.c, 12.f, r.angle);
 	}
 
 	// Step pads: 16 x 10. MIR: col 0-7 = set 0, col 8-15 = set 1
@@ -571,7 +612,7 @@ void SurfaceWidget::drawBottomBar(NVGcontext* vg) {
 	// TPO rotary label
 	for (const RotaryDef& r : rotaries_) {
 		if (r.index == 0) {
-			drawKnob(vg, r.c, 12.f);
+			drawKnob(vg, r.c, 12.f, r.angle);
 			drawText(vg, r.c.x, r.c.y + 20.f, 7, "TPO", PANEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 		}
 	}

@@ -46,6 +46,10 @@ struct SurfaceWidget : widget::OpaqueWidget {
 		int index;             // OSC rotary index
 		const char* label;
 		math::Vec c;           // knob center
+		float angle;           // visual rotation (deg), like the web GUI nut
+		RotaryDef() : index(0), label(NULL), angle(0.f) {}
+		RotaryDef(int index, const char* label, math::Vec c)
+		    : index(index), label(label), c(c), angle(0.f) {}
 	};
 
 	std::vector<KeyButton> keys_;
@@ -78,6 +82,7 @@ struct SurfaceWidget : widget::OpaqueWidget {
 	void sendKey(int key, int press);
 	void sendRotary(int index, int dir);
 	void sendSave();
+	void requestRepaint();
 
 	// 0=off 1=red 2=green 3=yellow
 	int ledState(int set, int row, int bit) const;
