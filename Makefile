@@ -48,7 +48,15 @@ build/octopus: src/engine_main.o build/liboctopus.a
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-clean:
-	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a
+# In-process hosted-API test (MIDI tap + frame callback paths)
+build/test_tap: tests/test_tap.c build/liboctopus.a
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ tests/test_tap.c build/liboctopus.a $(LDLIBS)
 
-.PHONY: clean
+test-tap: build/test_tap
+	./build/test_tap
+
+clean:
+	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap
+
+.PHONY: clean test-tap

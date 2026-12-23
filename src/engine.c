@@ -38,6 +38,10 @@ volatile int main_running = 1;
  * otherwise terminate the host process. */
 int g_oct_hosted = 0;
 
+/* MIDI tap callback (see engine_api.h). Called from midi_send_event in
+ * the MIDI backends, on the sequencer thread. */
+oct_midi_cb_t g_oct_midi_tap = NULL;
+
 /* State file path (may be overridden by opts) */
 char g_oct_state_path[512] = "octopus_state.bin";
 
@@ -374,6 +378,10 @@ int oct_engine_running(void) {
 
 int oct_engine_wants_quit(void) {
     return main_running == 0;
+}
+
+void oct_set_midi_callback(oct_midi_cb_t cb) {
+    g_oct_midi_tap = cb;
 }
 
 void oct_save_state(const char *filepath) {

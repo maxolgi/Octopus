@@ -13,6 +13,11 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include "hal_linux.h"
+#include "engine_api.h"
+
+/* Defined in engine.c. Fires before the device check so taps work with
+ * no winmm device open. */
+extern oct_midi_cb_t g_oct_midi_tap;
 
 /* MIDI message type constants — must match midi_alsa.c values */
 #define ALSA_MIDI_NOTE      0
@@ -341,6 +346,8 @@ void midi_continue_queue(void) {
 
 void midi_send_event(int type, int val0, int val1, int val2, unsigned int timestamp) {
     (void)timestamp;  /* winmm sends immediately; sequencer thread handles scheduling */
+
+    if (g_oct_midi_tap) g_oct_midi_tap(type, val0, val1, val2);
 
     if (!hMidiOut_A && !hMidiOut_B) return;
 

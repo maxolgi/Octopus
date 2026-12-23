@@ -6,6 +6,11 @@
 
 #include <alsa/asoundlib.h>
 #include "hal_linux.h"
+#include "engine_api.h"
+
+/* Defined in engine.c. Fires before the device check so taps work with
+ * no ALSA sequencer open. */
+extern oct_midi_cb_t g_oct_midi_tap;
 
 static snd_seq_t *seq_handle = NULL;
 static int out_port_a = -1;
@@ -294,6 +299,8 @@ void midi_continue_queue(void) {
 }
 
 void midi_send_event(int type, int val0, int val1, int val2, unsigned int timestamp) {
+    if (g_oct_midi_tap) g_oct_midi_tap(type, val0, val1, val2);
+
     if (!seq_handle) return;
 
     snd_seq_event_t ev;
