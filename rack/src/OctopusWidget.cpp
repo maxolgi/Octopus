@@ -464,6 +464,33 @@ void SurfaceWidget::onDragMove(const DragMoveEvent& e) {
 	}
 }
 
+// Mouse wheel over a knob: one detent per notch (like the web GUI),
+// accumulating smooth trackpad deltas. Up = increment.
+void SurfaceWidget::onHoverScroll(const HoverScrollEvent& e) {
+	if (e.scrollDelta.y == 0.f)
+		return;
+	int rot;
+	if (!hitRotary(e.pos, &rot)) {
+		scrollRotary_ = -1;
+		scrollAccum_ = 0.f;
+		return;
+	}
+	if (rot != scrollRotary_) {
+		scrollRotary_ = rot;
+		scrollAccum_ = 0.f;
+	}
+	scrollAccum_ += e.scrollDelta.y;
+	while (scrollAccum_ >= 1.f) {
+		sendRotary(rot, 2);
+		scrollAccum_ -= 1.f;
+	}
+	while (scrollAccum_ <= -1.f) {
+		sendRotary(rot, 1);
+		scrollAccum_ += 1.f;
+	}
+	e.consume(this);
+}
+
 // ============================================================
 // LED decoding
 // ============================================================

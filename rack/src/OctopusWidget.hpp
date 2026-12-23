@@ -68,12 +68,18 @@ struct SurfaceWidget : widget::OpaqueWidget {
 	float dragAccum_ = 0.f;
 	math::Vec cursor_;
 
+	// Wheel state: one detent per full notch; smooth trackpad deltas
+	// accumulate, and the accumulator resets when hovering another knob.
+	float scrollAccum_ = 0.f;
+	int scrollRotary_ = -1;
+
 	SurfaceWidget(bool owner);
 
 	void step() override;
 	void draw(const DrawArgs& args) override;
 	void onButton(const ButtonEvent& e) override;
 	void onDragMove(const DragMoveEvent& e) override;
+	void onHoverScroll(const HoverScrollEvent& e) override;
 
 	bool hitPad(const math::Vec& pos, int* key);
 	bool hitKey(const math::Vec& pos, const KeyButton** out);
