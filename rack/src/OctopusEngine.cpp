@@ -1,4 +1,5 @@
 #include "OctopusEngine.hpp"
+#include <chrono>
 #include <cstring>
 #include <string>
 
@@ -41,7 +42,56 @@ bool Engine::start() {
 	oct_set_frame_callback(engineFrameCb);
 	oct_set_midi_callback(engineMidiCb);
 	oct_engine_start(&opts);
+
+	// Fresh engine: all tracks default to MIDI channel 1, which merges
+	// every track onto one CV voice. Assign unique channels so the
+	// per-track outputs work out of the box (users can re-edit MCH).
+	if (!oct_state_was_loaded()) {
+		for (int i = 0; i < NUM_TRACKS; i++)
+			oct_set_track_midi_channel(i, i + 1);
+	}
+
+	for (int i = 0; i < NUM_TRACKS; i++)
+		trackCh_[i].store(oct_track_midi_channel(i));
+
+	injectorThread_ = std::thread(&Engine::injectorLoop, this);
 	return true;
+}
+
+void Engine::trackChannels(int out[NUM_TRACKS]) {
+	for (int i = 0; i < NUM_TRACKS; i++)
+		out[i] = trackCh_[i].load();
+}
+
+void Engine::queueClockPulse() {
+	int pulses = clockPulses_.fetch_add(1) + 1;
+	// Bound the backlog: at 24 PPQN only ~1 pulse per 10 ms is real.
+	if (pulses > 64)
+		clockPulses_.store(64);
+	injectorCv_.notify_all();
+}
+
+// Injects queued clock pulses into the engine and refreshes the track
+// channel map. Runs on its own thread: oct_send_midi_realtime() takes
+// the firmware scheduler lock, which neither the audio nor the render
+// thread may block on.
+void Engine::injectorLoop() {
+	auto lastMap = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+	while (true) {
+		std::unique_lock<std::mutex> lock(injectorMutex_);
+		injectorCv_.wait_for(lock, std::chrono::milliseconds(250));
+		int pulses = clockPulses_.exchange(0);
+		lock.unlock();
+		for (int i = 0; i < pulses; i++)
+			oct_send_midi_realtime(0xF8);
+
+		auto now = std::chrono::steady_clock::now();
+		if (now - lastMap > std::chrono::milliseconds(500)) {
+			lastMap = now;
+			for (int t = 0; t < NUM_TRACKS; t++)
+				trackCh_[t].store(oct_track_midi_channel(t));
+		}
+	}
 }
 
 uint64_t Engine::mirVersion() {
@@ -145,6 +195,13 @@ int oscTransport(uint8_t* buf, const char* cmd) {
 	int clen = (int)std::strlen(cmd);
 	std::memcpy(buf + pos, cmd, clen + 1);
 	pos = pad4(pos + clen + 1);
+	return pos;
+}
+
+int oscClockSource(uint8_t* buf, int source) {
+	int pos = packAddress(buf, "/clocksource", ",i");
+	putI32(buf + pos, source);
+	pos += 4;
 	return pos;
 }
 

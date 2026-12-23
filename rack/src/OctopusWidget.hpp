@@ -5,8 +5,12 @@ namespace octopus {
 
 using namespace rack;
 
-constexpr float PANEL_W = 940.f;
+constexpr float PANEL_W = 1040.f;
 constexpr float PANEL_H = 380.f;
+
+// Matrix geometry — shared with the per-track port placement
+constexpr float ROW0_Y = 40.f;
+constexpr float ROW_H = 27.f;
 
 struct SurfaceWidget;
 

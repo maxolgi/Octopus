@@ -41,10 +41,20 @@ One **Octopus** module = the whole instrument (56 HP panel):
   TPO rotary, SAVE key. LEDs render the MIR 1:1 with the web GUI.
   Click pads to toggle steps; drag across pads to paint; drag knobs
   vertically like the web GUI rotaries.
-- **Outputs** — `PITCH` (1V/oct, poly = MIDI channel 1-16), `GATE`
-  (10V), `VEL` (10V), `CLK` (trigger per outgoing MIDI clock byte).
-  Notes on out_B channels (17-32, 49-64) do not appear on CV (v1).
-- **Right-click menu** — save engine state.
+- **Per-track outputs** — GATE / PITCH / VEL port triplets for each of
+  the 10 tracks (columns right of the matrix, aligned with the track
+  rows). Notes are routed to tracks by the track's MCH channel; on a
+  fresh engine the plugin assigns channels 1-10 automatically. Tracks
+  sharing a channel produce identical CV (mirroring what a MIDI receiver
+  on that channel would hear) — assign unique MCH for one voice per
+  track.
+- **Clock** — `CLK OUT` emits a 1 ms trigger per outgoing MIDI clock
+  byte (24 PPQN). `CLK IN` accepts a clock/gate signal; set *Clock
+  source: External* in the module's context menu first — then the
+  sequencer follows the input pulses (tempo re-measured), like MIDI
+  sync on the hardware. Pulses are sampled per audio block, so keep
+  trigger widths above one block.
+- **Right-click menu** — clock source, save engine state.
 
 ## Semantics and limitations
 
@@ -52,9 +62,13 @@ One **Octopus** module = the whole instrument (56 HP panel):
   module instance starts it and owns the CV outputs; further instances
   act as extra control surfaces for the same sequencer.
 - The sequencer **free-runs on its own clock** (tempo via TPO rotary /
-  OSC); it is not slaved to the Rack audio engine.
+  OSC) or follows `CLK IN` in External clock-source mode; it is never
+  slaved to the Rack audio engine's transport.
 - CV events are delivered at block granularity — jitter up to one audio
-  buffer (a few ms).
+  buffer (a few ms). The `CLK OUT` train inherits this plus the engine
+  sequencer thread's own jitter: without `SCHED_FIFO` (usually denied
+  to desktop apps) the engine's clock bytes are best-effort, and two
+  clocks landing in the same audio block merge into one output pulse.
 - **Patch save/load does not capture engine state** (engine state lives
   in `<Rack user dir>/octopus_state.bin`, auto-loaded at engine start).
   Use SAVE / the context menu to persist.

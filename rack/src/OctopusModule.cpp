@@ -6,73 +6,87 @@
 
 namespace octopus {
 
-static const float PORT_Y = 361.f;
-static const float PORT_XS[OctopusModule::NUM_OUTPUTS] = {254.f, 296.f, 338.f, 380.f};
+// Per-track port columns, aligned with the matrix rows
+static const float TRACK_PORT_XS[3] = {622.f, 654.f, 686.f};
+static float TRACK_PORT_Y(int track) {
+	return ROW0_Y + track * ROW_H + 13.5f;
+}
+static const float CLOCK_PORT_XS[2] = {254.f, 296.f};
+static const float CLOCK_PORT_Y = 361.f;
 
 OctopusModule::OctopusModule() {
-	config(0, 0, NUM_OUTPUTS, 0);
-	configOutput(PITCH_OUTPUT, "Pitch (1V/oct, poly = MIDI ch 1-16, port A)");
-	configOutput(GATE_OUTPUT, "Gate (10V, poly = MIDI ch 1-16, port A)");
-	configOutput(VEL_OUTPUT, "Velocity (10V, poly = MIDI ch 1-16, port A)");
-	configOutput(CLOCK_OUTPUT, "MIDI clock trigger (one block per 0xF8)");
+	config(0, NUM_INPUTS, NUM_OUTPUTS, 0);
+	for (int t = 0; t < NUM_TRACKS; t++) {
+		configOutput(TRACK_GATE_BASE + t, "Gate (10V)");
+		configOutput(TRACK_PITCH_BASE + t, "Pitch (1V/oct)");
+		configOutput(TRACK_VEL_BASE + t, "Velocity (10V)");
+	}
+	configOutput(CLOCK_OUTPUT, "MIDI clock trigger (24 PPQN)");
+	configInput(CLOCK_INPUT, "External MIDI clock (set clock source to External)");
+
 	owner = engine().start();
 }
 
-void OctopusModule::applyNote(int channel, uint8_t note, uint8_t vel) {
-	if (channel < 0 || channel >= MAX_CHANNELS)
+void OctopusModule::applyNote(int track, uint8_t note, uint8_t vel) {
+	if (track < 0 || track >= NUM_TRACKS)
 		return;
 	if (vel > 0) {
-		pitch_[channel] = note / 12.f;
-		vel_[channel] = 10.f * vel / 127.f;
-		gate_[channel] = 10.f;
+		pitch_[track] = note / 12.f;
+		vel_[track] = 10.f * vel / 127.f;
+		gate_[track] = 10.f;
 	}
 	else {
-		gate_[channel] = 0.f;
+		gate_[track] = 0.f;
 	}
 }
 
 void OctopusModule::process(const ProcessArgs& args) {
+	// CLOCK input: rising edge queues a pulse for the injector thread
+	// (the engine call takes the scheduler lock — not from the audio
+	// thread). The engine ignores pulses unless clock source is EXT.
+	if (inputs[CLOCK_INPUT].isConnected()) {
+		if (clockInput_.process(inputs[CLOCK_INPUT].getVoltage()))
+			engine().queueClockPulse();
+	}
+
 	if (owner) {
+		int trackCh[NUM_TRACKS];
+		engine().trackChannels(trackCh);
+
 		RawMidiEvent ev[64];
 		int n = engine().drainMidi(ev, 64);
 		for (int i = 0; i < n; i++) {
 			const RawMidiEvent& e = ev[i];
 			switch (e.type) {
 				case 0: {
-					// Channel encoding: 1-16 out_A, 17-32 out_B,
-					// 33-48 out_A, 49-64 out_B. CV uses port A.
-					int v0 = e.val0;
-					if (v0 >= 1 && v0 <= 16)
-						applyNote(v0 - 1, e.val1, e.val2);
-					else if (v0 >= 33 && v0 <= 48)
-						applyNote(v0 - 33, e.val1, e.val2);
+					// Route to every track whose channel (val0 encoding)
+					// matches the event's. Unique MCH = 1 CV voice/track.
+					for (int t = 0; t < NUM_TRACKS; t++) {
+						if (trackCh[t] == e.val0)
+							applyNote(t, e.val1, e.val2);
+					}
 					break;
 				}
 				case 3:
 					if (e.val0 == 0xF8)
-						clockPulse_ = true;
+						clockPulse_.trigger(1e-3f);
 					break;
 				default:
 					break;
 			}
 		}
-	}
 
-	if (owner) {
-		for (int i = 0; i < NUM_OUTPUTS; i++)
-			outputs[i].setChannels(i == CLOCK_OUTPUT ? 1 : MAX_CHANNELS);
-		for (int c = 0; c < MAX_CHANNELS; c++) {
-			outputs[PITCH_OUTPUT].setVoltage(pitch_[c], c);
-			outputs[GATE_OUTPUT].setVoltage(gate_[c], c);
-			outputs[VEL_OUTPUT].setVoltage(vel_[c], c);
+		for (int t = 0; t < NUM_TRACKS; t++) {
+			outputs[TRACK_GATE_BASE + t].setVoltage(gate_[t]);
+			outputs[TRACK_PITCH_BASE + t].setVoltage(pitch_[t]);
+			outputs[TRACK_VEL_BASE + t].setVoltage(vel_[t]);
 		}
-		outputs[CLOCK_OUTPUT].setVoltage(clockPulse_ ? 10.f : 0.f);
+		outputs[CLOCK_OUTPUT].setVoltage(clockPulse_.process(args.sampleTime) * 10.f);
 	}
 	else {
 		for (int i = 0; i < NUM_OUTPUTS; i++)
 			outputs[i].setChannels(0);
 	}
-	clockPulse_ = false;
 }
 
 OctopusModuleWidget::OctopusModuleWidget(OctopusModule* module) {
@@ -90,10 +104,19 @@ OctopusModuleWidget::OctopusModuleWidget(OctopusModule* module) {
 	addChild(fb);
 
 	if (module) {
-		for (int i = 0; i < OctopusModule::NUM_OUTPUTS; i++) {
-			addOutput(createOutputCentered<PJ301MPort>(
-				math::Vec(PORT_XS[i], PORT_Y), module, i));
+		for (int t = 0; t < NUM_TRACKS; t++) {
+			for (int c = 0; c < 3; c++) {
+				int outputId = (c == 0 ? OctopusModule::TRACK_GATE_BASE
+				              : c == 1 ? OctopusModule::TRACK_PITCH_BASE
+				              : OctopusModule::TRACK_VEL_BASE) + t;
+				addOutput(createOutputCentered<PJ301MPort>(
+					math::Vec(TRACK_PORT_XS[c], TRACK_PORT_Y(t)), module, outputId));
+			}
 		}
+		addInput(createInputCentered<PJ301MPort>(
+			math::Vec(CLOCK_PORT_XS[0], CLOCK_PORT_Y), module, OctopusModule::CLOCK_INPUT));
+		addOutput(createOutputCentered<PJ301MPort>(
+			math::Vec(CLOCK_PORT_XS[1], CLOCK_PORT_Y), module, OctopusModule::CLOCK_OUTPUT));
 	}
 }
 
@@ -105,6 +128,19 @@ void OctopusModuleWidget::appendContextMenu(ui::Menu* menu) {
 	if (!m->owner)
 		menu->addChild(createMenuLabel("Engine owned by another Octopus module"));
 	menu->addChild(createMenuLabel("State: " + rack::asset::userDir + "/octopus_state.bin"));
+
+	// Clock source: internal free-run or external (CLK IN pulses).
+	int source = oct_clock_source();
+	menu->addChild(createMenuLabel("Clock source"));
+	menu->addChild(createMenuItem("Internal (tempo)", CHECKMARK(source == 1), [=]() {
+		uint8_t buf[64];
+		oscSend(buf, oscClockSource(buf, 1));
+	}));
+	menu->addChild(createMenuItem("External (CLK IN)", CHECKMARK(source == 2), [=]() {
+		uint8_t buf[64];
+		oscSend(buf, oscClockSource(buf, 2));
+	}));
+
 	menu->addChild(createMenuItem("Save engine state", "", [=]() {
 		oct_save_state(nullptr);
 	}));
