@@ -10,11 +10,11 @@ struct OctopusModule : engine::Module {
 	// Per-track outputs: GATE/PITCH/VEL triplets for tracks 0-9, plus
 	// the MIDI clock trigger and the external clock input.
 	enum OutputIds {
-		TRACK_GATE_BASE,    // + 0..9
-		TRACK_PITCH_BASE,   // + 0..9
-		TRACK_VEL_BASE,     // + 0..9
-		CLOCK_OUTPUT,
-		NUM_OUTPUTS
+		TRACK_GATE_BASE = 0,
+		TRACK_PITCH_BASE = TRACK_GATE_BASE + NUM_TRACKS,
+		TRACK_VEL_BASE = TRACK_PITCH_BASE + NUM_TRACKS,
+		CLOCK_OUTPUT = TRACK_VEL_BASE + NUM_TRACKS,
+		NUM_OUTPUTS = CLOCK_OUTPUT + 1
 	};
 	enum InputIds {
 		CLOCK_INPUT,
