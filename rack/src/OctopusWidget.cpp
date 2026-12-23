@@ -82,11 +82,11 @@ static const CircleKey CENTER[6] = {
 };
 // (dx, dy) per CENTER entry: GRID, PAGE, TRK, STEP, MAP, PLAY
 static const float CENTER_POS[6][2] = {
-	{-46.f, -18.f},  // GRID
-	{-22.f, -37.f},  // PAGE
-	{-46.f, 1.f},    // TRK
+	{-36.f, -18.f},  // GRID
+	{-17.f, -37.f},  // PAGE
+	{-36.f, 1.f},    // TRK
 	{2.f,   -18.f},  // STEP
-	{-22.f, 20.f},   // MAP
+	{-17.f, 20.f},   // MAP
 	{2.f,   1.f},    // PLAY
 };
 // Side bow (chords), 2 rows x 4
@@ -279,7 +279,7 @@ void SurfaceWidget::buildTables() {
 		KeyButton b;
 		b.key = CENTER[i].key;
 		b.label = CENTER[i].label;
-		b.r = math::Rect(CIRCLE_CX + CENTER_POS[i][0], CIRCLE_CY + CENTER_POS[i][1], 44.f, 16.f);
+		b.r = math::Rect(CIRCLE_CX + CENTER_POS[i][0], CIRCLE_CY + CENTER_POS[i][1], 34.f, 16.f);
 		b.ledSet = CENTER[i].ledSet;
 		b.ledRow = CENTER[i].ledRow;
 		b.ledBit = CENTER[i].ledBit;
