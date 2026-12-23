@@ -241,10 +241,8 @@ void SurfaceWidget::buildTables() {
 			x = LROT_X - 12.f;               // MIX: centered on the left knob column
 		if (i == 1)
 			x = ATTR_X;                      // SEL: below the attribute column, left-aligned
-		if (i == 14)
-			x = MUT_X + MUT_W - (PAD_W - 1.f);  // EDT: below the mutators, right-aligned with them
-		if (i == 15)
-			x = RROT_X - 12.f;               // ESC: centered on the knob column
+		if (i >= 13)
+			x = MUT_X + (i - 13) * PAD_W;    // MUT/EDT/ESC grouped; MUT aligned with the mutators' left edge
 		b.r = math::Rect(x, MIX_Y, PAD_W - 1.f, MIX_H);
 		b.ledSet = i < 8 ? 0 : 1;
 		b.ledRow = 10;
