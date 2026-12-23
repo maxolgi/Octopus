@@ -77,7 +77,7 @@ void Engine::queueClockPulse() {
 // thread may block on.
 void Engine::injectorLoop() {
 	auto lastMap = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-	while (true) {
+	while (!stopping_.load()) {
 		std::unique_lock<std::mutex> lock(injectorMutex_);
 		injectorCv_.wait_for(lock, std::chrono::milliseconds(250));
 		int pulses = clockPulses_.exchange(0);
@@ -92,6 +92,23 @@ void Engine::injectorLoop() {
 				trackCh_[t].store(oct_track_midi_channel(t));
 		}
 	}
+}
+
+void Engine::shutdown() {
+	bool expected = false;
+	if (!shutDown_.compare_exchange_strong(expected, true))
+		return;
+	stopping_ = true;
+	injectorCv_.notify_all();
+	if (injectorThread_.joinable())
+		injectorThread_.join();
+	// Joins the sequencer/render/OSC threads so no frame or MIDI
+	// callbacks fire after this object's members are destroyed.
+	oct_engine_stop();
+}
+
+Engine::~Engine() {
+	shutdown();
 }
 
 uint64_t Engine::mirVersion() {

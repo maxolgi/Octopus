@@ -44,9 +44,18 @@ public:
 	// lock, which the audio thread must not block on).
 	void queueClockPulse();
 
+	// Idempotent: joins the injector thread and stops the engine threads
+	// (oct_engine_stop) so nothing touches Engine state after teardown.
+	// Called from the plugin's destroy() and the Engine destructor — a
+	// joinable std::thread destroyed at exit would call std::terminate(),
+	// which Rack's startup would report as a crash.
+	void shutdown();
+
 	// Engine callbacks — sequencer/render threads, must not block.
 	void onFrame(const uint8_t* buf, int len);
 	void onMidi(int type, int val0, int val1, int val2);
+
+	~Engine();
 
 private:
 	void injectorLoop();
@@ -61,6 +70,9 @@ private:
 	std::atomic<int> runBit_{0};
 
 	std::atomic<int> trackCh_[NUM_TRACKS];
+
+	std::atomic<bool> stopping_{false};
+	std::atomic<bool> shutDown_{false};
 
 	// Clock pulse queue: injector thread drains, process() produces.
 	std::atomic<int> clockPulses_{0};
