@@ -236,7 +236,12 @@ void SurfaceWidget::buildTables() {
 		KeyButton b;
 		b.key = 21 + 11 * i;
 		b.label = MIX_LABELS[i];
-		b.r = math::Rect(PADS_X + i * PAD_W, MIX_Y, PAD_W - 1.f, MIX_H);
+		float x = PADS_X + i * PAD_W;
+		if (i == 14)
+			x = MUT_X + MUT_W - (PAD_W - 1.f);  // EDT: below the mutators, right-aligned with them
+		if (i == 15)
+			x = RROT_X - 12.f;                   // ESC: centered on the knob column
+		b.r = math::Rect(x, MIX_Y, PAD_W - 1.f, MIX_H);
 		b.ledSet = i < 8 ? 0 : 1;
 		b.ledRow = 10;
 		b.ledBit = i < 8 ? i : i - 8;
