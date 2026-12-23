@@ -8,7 +8,6 @@ namespace octopus {
 
 static const float PORT_Y = 361.f;
 static const float PORT_XS[OctopusModule::NUM_OUTPUTS] = {254.f, 296.f, 338.f, 380.f};
-static const char* PORT_LABELS[OctopusModule::NUM_OUTPUTS] = {"PITCH", "GATE", "VEL", "CLK"};
 
 OctopusModule::OctopusModule() {
 	config(0, 0, NUM_OUTPUTS, 0);

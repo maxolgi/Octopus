@@ -30,19 +30,19 @@ static const float RROT_LBL_X = 594.f;
 static const float MIX_Y = 316.f;
 static const float MIX_H = 18.f;
 
-static const float CIRCLE_CX = 723.f;
-static const float CIRCLE_CY = 172.f;
-static const float R_OUT = 100.f;
-static const float R_IN = 64.f;
+static const float CIRCLE_CX = 754.f;
+static const float CIRCLE_CY = 168.f;
+static const float R_OUT = 130.f;
+static const float R_IN = 78.f;
 
 static const float CHORD_X = 640.f;
-static const float CHORD_Y[2] = {286.f, 304.f};
+static const float CHORD_Y[2] = {314.f, 332.f};
 static const float CHORD_W = 34.f;
 static const float CHORD_H = 14.f;
 static const float CHORD_PITCH = 44.f;
 
-static const float TPO_X = 806.f;
-static const float TPO_Y = 46.f;
+static const float TPO_X = 912.f;
+static const float TPO_Y = 50.f;
 
 static const float SAVE_X = 96.f;
 static const float SAVE_Y = 344.f;
@@ -179,6 +179,7 @@ void SurfaceWidget::buildTables() {
 			b.r = math::Rect(ATTR_X, y + 1, ATTR_W, BTN_H);
 			if (r < 5) { b.ledSet = 0; b.ledRow = 11; b.ledBit = 4 - r; }
 			else       { b.ledSet = 0; b.ledRow = 12; b.ledBit = 10 - r; }
+			b.style = 0;
 			keys_.push_back(b);
 		}
 		{
@@ -188,6 +189,7 @@ void SurfaceWidget::buildTables() {
 			b.r = math::Rect(MUT_X, y + 1, MUT_W, BTN_H);
 			if (r < 5) { b.ledSet = 1; b.ledRow = 11; b.ledBit = r + 1; }
 			else       { b.ledSet = 1; b.ledRow = 12; b.ledBit = r - 5; }
+			b.style = 0;
 			keys_.push_back(b);
 		}
 
@@ -205,6 +207,7 @@ void SurfaceWidget::buildTables() {
 		b.ledSet = i < 8 ? 0 : 1;
 		b.ledRow = 10;
 		b.ledBit = i < 8 ? i : i - 8;
+		b.style = 0;
 		keys_.push_back(b);
 	}
 
@@ -215,10 +218,11 @@ void SurfaceWidget::buildTables() {
 		KeyButton b;
 		b.key = OUTER_RING[i].key;
 		b.label = OUTER_RING[i].label;
-		b.r = math::Rect(c.x - 13.f, c.y - 10.f, 26.f, 20.f);
+		b.r = math::Rect(c.x - 10.f, c.y - 8.f, 20.f, 16.f);
 		b.ledSet = OUTER_RING[i].ledSet;
 		b.ledRow = OUTER_RING[i].ledRow;
 		b.ledBit = OUTER_RING[i].ledBit;
+		b.style = 1;
 		keys_.push_back(b);
 	}
 
@@ -229,10 +233,11 @@ void SurfaceWidget::buildTables() {
 		KeyButton b;
 		b.key = INNER_RING[i].key;
 		b.label = INNER_RING[i].label;
-		b.r = math::Rect(c.x - 12.f, c.y - 8.f, 24.f, 16.f);
+		b.r = math::Rect(c.x - 11.f, c.y - 7.f, 22.f, 14.f);
 		b.ledSet = INNER_RING[i].ledSet;
 		b.ledRow = INNER_RING[i].ledRow;
 		b.ledBit = INNER_RING[i].ledBit;
+		b.style = 1;
 		keys_.push_back(b);
 	}
 
@@ -242,10 +247,11 @@ void SurfaceWidget::buildTables() {
 		KeyButton b;
 		b.key = CENTER[i].key;
 		b.label = CENTER[i].label;
-		b.r = math::Rect(CIRCLE_CX - 57.f + col * 40.f, CIRCLE_CY - 17.f + row * 19.f, 38.f, 17.f);
+		b.r = math::Rect(CIRCLE_CX - 54.f + col * 36.f, CIRCLE_CY - 17.f + row * 18.f, 34.f, 16.f);
 		b.ledSet = CENTER[i].ledSet;
 		b.ledRow = CENTER[i].ledRow;
 		b.ledBit = CENTER[i].ledBit;
+		b.style = 0;
 		keys_.push_back(b);
 	}
 
@@ -259,6 +265,7 @@ void SurfaceWidget::buildTables() {
 		b.ledSet = CHORDS[i].ledSet;
 		b.ledRow = CHORDS[i].ledRow;
 		b.ledBit = CHORDS[i].ledBit;
+		b.style = 0;
 		keys_.push_back(b);
 	}
 
@@ -526,9 +533,16 @@ void SurfaceWidget::drawCircle(NVGcontext* vg) {
 		if (b.key >= 21 && b.key <= 186 && ((b.key - 10) % 11) == 0)
 			continue;  // mix strip, drawn in drawMixStrip
 		fillRounded(vg, b.r, 3.f, BTN_BG, BTN_EDGE);
-		drawLed(vg, math::Vec(b.r.pos.x + 8.f, b.r.getCenter().y), 4.f, ledState(b.ledSet, b.ledRow, b.ledBit));
-		float lx = b.r.pos.x + 17.f;
-		drawText(vg, lx, b.r.getCenter().y, 7, b.label, LABEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+		if (b.style == 1) {
+			// Ring button: LED above, label below
+			drawLed(vg, math::Vec(b.r.getCenter().x, b.r.pos.y + 5.5f), 3.5f, ledState(b.ledSet, b.ledRow, b.ledBit));
+			drawText(vg, b.r.getCenter().x, b.r.pos.y + 12.5f, 6, b.label, LABEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+		}
+		else {
+			// Center cluster / chord button: LED left, label right
+			drawLed(vg, math::Vec(b.r.pos.x + 7.f, b.r.getCenter().y), 4.f, ledState(b.ledSet, b.ledRow, b.ledBit));
+			drawText(vg, b.r.pos.x + 22.f, b.r.getCenter().y, 7, b.label, LABEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+		}
 	}
 }
 

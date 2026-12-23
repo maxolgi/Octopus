@@ -5,7 +5,7 @@ namespace octopus {
 
 using namespace rack;
 
-constexpr float PANEL_W = 850.f;
+constexpr float PANEL_W = 940.f;
 constexpr float PANEL_H = 380.f;
 
 struct SurfaceWidget;
@@ -28,6 +28,9 @@ struct SurfaceWidget : widget::OpaqueWidget {
 		const char* label;
 		math::Rect r;
 		int ledSet, ledRow, ledBit;  // -1: no LED
+		// 0: LED left, label right (wide buttons)
+		// 1: LED above, label below (compact ring buttons)
+		int style;
 	};
 	struct RotaryDef {
 		int index;             // OSC rotary index
