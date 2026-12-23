@@ -462,10 +462,12 @@ void SurfaceWidget::drawBackground(NVGcontext* vg) {
 	nvgStroke(vg);
 
 	drawText(vg, 10, 20, 18, "OCTOPUS", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-	drawText(vg, 122, 21, 8, "sequencer engine", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
-	const char* status = owner_ ? "engine hosted" : "engine busy: another module";
-	drawText(vg, PANEL_W - 10, 22, 9, status, PANEL_FG, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+	// Only the first module instance runs the engine; later ones are
+	// extra control surfaces with inactive outputs — say so.
+	if (!owner_) {
+		drawText(vg, PANEL_W - 10, 22, 9, "engine owned by another module", PANEL_FG, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+	}
 }
 
 void SurfaceWidget::drawMatrix(NVGcontext* vg) {
