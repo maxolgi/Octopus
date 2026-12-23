@@ -6,13 +6,10 @@
 
 namespace octopus {
 
-// Per-track port columns, aligned with the matrix rows
-static const float TRACK_PORT_XS[3] = {622.f, 654.f, 686.f};
-static float TRACK_PORT_Y(int track) {
+// Per-track jacks: left columns aligned with the matrix rows
+static float trackPortY(int track) {
 	return ROW0_Y + track * ROW_H + 13.5f;
 }
-static const float CLOCK_PORT_XS[2] = {254.f, 296.f};
-static const float CLOCK_PORT_Y = 361.f;
 
 OctopusModule::OctopusModule() {
 	config(0, NUM_INPUTS, NUM_OUTPUTS, 0);
@@ -110,13 +107,13 @@ OctopusModuleWidget::OctopusModuleWidget(OctopusModule* module) {
 				              : c == 1 ? OctopusModule::TRACK_PITCH_BASE
 				              : OctopusModule::TRACK_VEL_BASE) + t;
 				addOutput(createOutputCentered<PJ301MPort>(
-					math::Vec(TRACK_PORT_XS[c], TRACK_PORT_Y(t)), module, outputId));
+					math::Vec(TRACK_PORT_X[c], trackPortY(t)), module, outputId));
 			}
 		}
 		addInput(createInputCentered<PJ301MPort>(
-			math::Vec(CLOCK_PORT_XS[0], CLOCK_PORT_Y), module, OctopusModule::CLOCK_INPUT));
+			math::Vec(CLOCK_PORT_X[0], CLOCK_PORT_Y), module, OctopusModule::CLOCK_INPUT));
 		addOutput(createOutputCentered<PJ301MPort>(
-			math::Vec(CLOCK_PORT_XS[1], CLOCK_PORT_Y), module, OctopusModule::CLOCK_OUTPUT));
+			math::Vec(CLOCK_PORT_X[1], CLOCK_PORT_Y), module, OctopusModule::CLOCK_OUTPUT));
 	}
 }
 

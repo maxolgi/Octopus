@@ -13,33 +13,33 @@ using namespace rack;
 // --- layout constants (mirrors web_gui.html geometry) ---
 
 static const float PAD_W = 26.f;
-static const float TRACKNO_X = 17.f;
-static const float LROT_X = 37.f;
-static const float ATTR_X = 54.f;
+static const float TRACKNO_X = 116.f;
+static const float LROT_X = 136.f;
+static const float ATTR_X = 154.f;
 static const float ATTR_W = 38.f;
 static const float BTN_H = 24.f;
-static const float PADS_X = 96.f;
+static const float PADS_X = 196.f;
 static const float PADS_W = 16.f * PAD_W;
-static const float MUT_X = 518.f;
+static const float MUT_X = 618.f;
 static const float MUT_W = 46.f;
-static const float RROT_X = 579.f;
-static const float RROT_LBL_X = 594.f;
+static const float RROT_X = 679.f;
+static const float RROT_LBL_X = 694.f;
 
 static const float MIX_Y = 316.f;
 static const float MIX_H = 18.f;
 
-static const float CIRCLE_CX = 848.f;
+static const float CIRCLE_CX = 862.f;
 static const float CIRCLE_CY = 168.f;
 static const float R_OUT = 130.f;
 static const float R_IN = 78.f;
 
-static const float CHORD_X = 734.f;
+static const float CHORD_X = 748.f;
 static const float CHORD_Y[2] = {314.f, 332.f};
 static const float CHORD_W = 34.f;
 static const float CHORD_H = 14.f;
 static const float CHORD_PITCH = 44.f;
 
-static const float TPO_X = 1008.f;
+static const float TPO_X = 1020.f;
 static const float TPO_Y = 50.f;
 
 static const float SAVE_X = 96.f;
@@ -461,14 +461,20 @@ void SurfaceWidget::drawBackground(NVGcontext* vg) {
 	nvgStrokeWidth(vg, 1.f);
 	nvgStroke(vg);
 
-	drawText(vg, 10, 22, 18, "OCTOPUS", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-	drawText(vg, 10, 34, 8, "sequencer engine", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+	drawText(vg, 10, 20, 18, "OCTOPUS", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+	drawText(vg, 122, 21, 8, "sequencer engine", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
 	const char* status = owner_ ? "engine hosted" : "engine busy: another module";
 	drawText(vg, PANEL_W - 10, 22, 9, status, PANEL_FG, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
 }
 
 void SurfaceWidget::drawMatrix(NVGcontext* vg) {
+	// Jack column headers (jacks themselves are ModuleWidget children)
+	static const char* TRACK_PORT_LABELS[3] = {"GATE", "PITCH", "VEL"};
+	for (int c = 0; c < 3; c++) {
+		drawText(vg, TRACK_PORT_X[c], 34.f, 7, TRACK_PORT_LABELS[c], PANEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+	}
+
 	for (int r = 0; r < 10; r++) {
 		float y = ROW0_Y + r * ROW_H;
 
@@ -555,15 +561,9 @@ void SurfaceWidget::drawBottomBar(NVGcontext* vg) {
 	drawText(vg, SAVE_X + SAVE_W + 36.f, SAVE_Y + 10.f, 8, run ? "RUN" : "STOP", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
 	// Port labels (ports themselves are ModuleWidget children)
-	static const float PORT_XS[4] = {622.f, 654.f, 686.f};
-	static const char* PORT_LABELS[4] = {"GATE", "PITCH", "VEL", ""};
-	for (int i = 0; i < 3; i++) {
-		drawText(vg, PORT_XS[i], 32.f, 7, PORT_LABELS[i], PANEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-	}
-	static const float CLK_XS[2] = {254.f, 296.f};
 	static const char* CLK_LABELS[2] = {"CLK IN", "CLK OUT"};
 	for (int i = 0; i < 2; i++) {
-		drawText(vg, CLK_XS[i], 344.f, 7, CLK_LABELS[i], PANEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+		drawText(vg, CLOCK_PORT_X[i], 344.f, 7, CLK_LABELS[i], PANEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 	}
 
 	// TPO rotary label

@@ -12,6 +12,12 @@ constexpr float PANEL_H = 380.f;
 constexpr float ROW0_Y = 40.f;
 constexpr float ROW_H = 27.f;
 
+// Jack field on the far left: per-track GATE/PITCH/VEL columns aligned
+// with the matrix rows, clock jacks at the bottom.
+constexpr float TRACK_PORT_X[3] = {20.f, 52.f, 84.f};
+constexpr float CLOCK_PORT_X[2] = {20.f, 52.f};
+constexpr float CLOCK_PORT_Y = 361.f;
+
 struct SurfaceWidget;
 
 // Caches the whole panel in a framebuffer; marks itself dirty whenever the
