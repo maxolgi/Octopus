@@ -31,3 +31,8 @@ octopus_state.bin
 # Python
 __pycache__/
 *.pyc
+
+# VCV Rack plugin vendored SDK
+rack/vendor/
+rack/build/
+rack/dist/

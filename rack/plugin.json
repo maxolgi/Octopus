@@ -1,0 +1,22 @@
+{
+  "slug": "Octopus",
+  "name": "Octopus",
+  "version": "0.1.0",
+  "license": "GPL-2.0",
+  "brand": "Octopus",
+  "author": "Octopus Linux port contributors",
+  "authorEmail": "",
+  "authorUrl": "",
+  "pluginUrl": "",
+  "manualUrl": "",
+  "sourceUrl": "",
+  "donateUrl": "",
+  "modules": [
+    {
+      "slug": "Octopus",
+      "name": "Octopus",
+      "description": "Genoqs Octopus step sequencer — the firmware engine hosted in-process with a full control surface and CV outputs",
+      "tags": ["Sequencer", "Polyphonic"]
+    }
+  ]
+}

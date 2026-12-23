@@ -1,0 +1,81 @@
+#pragma once
+#include "rack.hpp"
+
+namespace octopus {
+
+using namespace rack;
+
+constexpr float PANEL_W = 850.f;
+constexpr float PANEL_H = 380.f;
+
+struct SurfaceWidget;
+
+// Caches the whole panel in a framebuffer; marks itself dirty whenever the
+// engine publishes a new MIR frame so LEDs animate.
+struct MirFramebuffer : widget::FramebufferWidget {
+	uint64_t drawn_ = 0;
+	void step() override;
+};
+
+// The whole Octopus control surface: matrix, attribute/mutator columns,
+// mix strip, circle, rotaries. One widget that draws everything from the
+// MIR snapshot and hit-tests mouse events against the same tables.
+struct SurfaceWidget : widget::OpaqueWidget {
+	bool owner_ = false;
+
+	struct KeyButton {
+		int key;               // OSC key index
+		const char* label;
+		math::Rect r;
+		int ledSet, ledRow, ledBit;  // -1: no LED
+	};
+	struct RotaryDef {
+		int index;             // OSC rotary index
+		const char* label;
+		math::Vec c;           // knob center
+	};
+
+	std::vector<KeyButton> keys_;
+	std::vector<RotaryDef> rotaries_;
+	math::Rect saveBtn_;
+
+	// MIR snapshot (copied in step())
+	uint8_t mir_[170];
+	uint64_t mirVersion_ = 0;
+
+	// Interaction state (UI thread)
+	int heldKey_ = -1;
+	bool painting_ = false;
+	int lastPad_ = -1;
+	int dragRotary_ = -1;
+	float dragAccum_ = 0.f;
+	math::Vec cursor_;
+
+	SurfaceWidget(bool owner);
+
+	void step() override;
+	void draw(const DrawArgs& args) override;
+	void onButton(const ButtonEvent& e) override;
+	void onDragMove(const DragMoveEvent& e) override;
+
+	bool hitPad(const math::Vec& pos, int* key);
+	bool hitKey(const math::Vec& pos, const KeyButton** out);
+	bool hitRotary(const math::Vec& pos, int* index);
+
+	void sendKey(int key, int press);
+	void sendRotary(int index, int dir);
+	void sendSave();
+
+	// 0=off 1=red 2=green 3=yellow
+	int ledState(int set, int row, int bit) const;
+
+	void buildTables();
+
+	void drawBackground(NVGcontext* vg);
+	void drawMatrix(NVGcontext* vg);
+	void drawMixStrip(NVGcontext* vg);
+	void drawCircle(NVGcontext* vg);
+	void drawBottomBar(NVGcontext* vg);
+};
+
+} // namespace octopus
