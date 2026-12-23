@@ -241,6 +241,8 @@ void SurfaceWidget::buildTables() {
 			x = LROT_X - 12.f;                       // MIX: centered on the left knob column
 		if (i == 1)
 			x = ATTR_X;                              // SEL: below the attribute column, left-aligned
+		if (i >= 7 && i <= 12)
+			x = PADS_X + (i + 1) * PAD_W;            // U0..U5: one column right
 		if (i == 13)
 			x = MUT_X + MUT_W - (PAD_W - 1.f);       // MUT: right edge aligned with the mutators
 		if (i == 14)
