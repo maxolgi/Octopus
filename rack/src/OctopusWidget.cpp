@@ -104,9 +104,11 @@ static const NVGcolor KNOB_RING = {0.10f, 0.10f, 0.09f, 1.f};
 
 // --- font ---
 
+// Re-fetched each call: loadFont() caches by path, and holding a Font
+// reference across frames breaks when the GL context is recreated
+// (DAW-hosted Rack, see Migrate2 §2.1).
 static std::shared_ptr<window::Font> panelFont() {
-	static std::shared_ptr<window::Font> font = APP->window->loadFont(asset::system("res/fonts/DejaVuSans.ttf"));
-	return font;
+	return APP->window->loadFont(asset::system("res/fonts/DejaVuSans.ttf"));
 }
 
 static void drawText(NVGcontext* vg, float x, float y, float size, const char* s, NVGcolor color, int align) {
