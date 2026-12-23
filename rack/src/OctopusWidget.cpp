@@ -34,7 +34,7 @@ static const float CIRCLE_CY = 175.f;
 static const float R_OUT = 130.f;
 static const float R_IN = 78.f;
 
-static const float CHORD_X = 748.f;
+static const float CHORD_X = 779.f;  // centered on CIRCLE_CX (= STP button center)
 static const float CHORD_Y[2] = {318.f, 336.f};;
 static const float CHORD_W = 34.f;
 static const float CHORD_H = 14.f;
