@@ -2,7 +2,7 @@
   "slug": "Octopus",
   "name": "Octopus",
   "version": "2.0.0",
-  "license": "GPL-2.0-only (port code) + GPL-2.0-or-later (firmware; see ../NOTICE)",
+  "license": "GPL-2.0-only (port code) + GenoQs firmware (no explicit license, see ../NOTICE)",
   "brand": "Octopus",
   "author": "Octopus Linux port contributors",
   "authorEmail": "",

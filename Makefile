@@ -7,11 +7,6 @@
 CC = gcc
 AR = ar
 
-NEMO ?= 0
-VARIANT := $(if $(filter 1,$(NEMO)),nemo,octopus)
-OBJ_SUFFIX := $(if $(filter 1,$(NEMO)),.nemo,)
-VARIANT_STAMP := build/.variant-$(VARIANT)
-
 CFLAGS = -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable \
          -std=gnu89 -Wno-implicit-int -Wno-int-conversion \
          -O2 -g -U_FORTIFY_SOURCE -fPIC \
@@ -26,19 +21,6 @@ CFLAGS = -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-var
         -I firmware/OCT_OS/_OCT_init \
         -I firmware/OCT_OS/_OCT_interrupts
 
-ifeq ($(NEMO),1)
-CFLAGS += -DNEMO \
-        -I firmware/NEMO_OS \
-        -I firmware/NEMO_OS/_NEMO_global \
-        -I firmware/NEMO_OS/_NEMO_objects \
-        -I firmware/NEMO_OS/_NEMO_Player \
-        -I firmware/NEMO_OS/_NEMO_Viewer \
-        -I firmware/NEMO_OS/_NEMO_exe_keys \
-        -I firmware/NEMO_OS/_NEMO_exe_rots \
-        -I firmware/NEMO_OS/_NEMO_init \
-        -I firmware/NEMO_OS/_NEMO_interrupts
-endif
-
 LDLIBS = -lasound -lpthread -lm
 
 # Engine core — engine.c is the single TU that includes all firmware sources.
@@ -51,36 +33,20 @@ ENGINE_SRCS = src/engine.c \
               src/osc_render.c \
               src/flash_file.c
 
-ENGINE_OBJS = $(ENGINE_SRCS:.c=$(OBJ_SUFFIX).o)
-ENGINE_MAIN_OBJ = src/engine_main$(OBJ_SUFFIX).o
-ENGINE_DEPS = $(ENGINE_OBJS:.o=.d) $(ENGINE_MAIN_OBJ:.o=.d)
-ALL_ENGINE_OBJS = $(ENGINE_SRCS:.c=.o) $(ENGINE_SRCS:.c=.nemo.o) \
-                  src/engine_main.o src/engine_main.nemo.o
-ALL_ENGINE_DEPS = $(ALL_ENGINE_OBJS:.o=.d)
+ENGINE_OBJS = $(ENGINE_SRCS:.c=.o)
 
 all: build/octopus build/liboctopus.a
 
-$(VARIANT_STAMP):
+build/liboctopus.a: $(ENGINE_OBJS)
 	@mkdir -p build
-	@rm -f build/.variant-*
-	@touch $@
-
-build/liboctopus.a: $(ENGINE_OBJS) $(VARIANT_STAMP)
-	@mkdir -p build
-	rm -f $@
 	$(AR) rcs $@ $(ENGINE_OBJS)
 
-build/octopus: $(ENGINE_MAIN_OBJ) build/liboctopus.a
+build/octopus: src/engine_main.o build/liboctopus.a
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ $(ENGINE_MAIN_OBJ) build/liboctopus.a $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ src/engine_main.o build/liboctopus.a $(LDLIBS)
 
 %.o: %.c
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-
-%.nemo.o: %.c
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
-
--include $(ENGINE_DEPS)
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 # In-process hosted-API test (MIDI tap + frame callback paths)
 build/test_tap: tests/test_tap.c build/liboctopus.a
@@ -91,6 +57,6 @@ test-tap: build/test_tap
 	./build/test_tap
 
 clean:
-	rm -f $(ALL_ENGINE_OBJS) $(ALL_ENGINE_DEPS) build/octopus build/liboctopus.a build/test_tap build/.variant-*
+	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap
 
 .PHONY: clean test-tap

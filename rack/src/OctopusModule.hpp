@@ -24,8 +24,6 @@ struct OctopusModule : engine::Module {
 	// This module's engine instance — every instance is a full
 	// independent sequencer. NULL when no free slot remains.
 	EngineInstance* engineInst = NULL;
-	std::string statePath_;
-	bool removed_ = false;
 
 	float pitch_[NUM_TRACKS] = {};
 	float gate_[NUM_TRACKS] = {};
@@ -36,27 +34,15 @@ struct OctopusModule : engine::Module {
 
 	OctopusModule();
 
-	void ensureEngine();
 	void process(const ProcessArgs& args) override;
 	void applyNote(int track, uint8_t note, uint8_t vel);
-
-	void onAdd(const AddEvent& e) override;
-	void onRemove(const RemoveEvent& e) override;
 
 	// Rack patch save (and clean-exit autosave) → engine state save
 	void onSave(const SaveEvent& e) override;
 };
 
-struct MirFramebuffer;
-struct SurfaceWidget;
-
 struct OctopusModuleWidget : app::ModuleWidget {
-	EngineInstance* engine_ = NULL;
-	MirFramebuffer* framebuffer_ = NULL;
-	SurfaceWidget* surface_ = NULL;
-
 	OctopusModuleWidget(OctopusModule* module);
-	void step() override;
 	void appendContextMenu(ui::Menu* menu) override;
 };
 

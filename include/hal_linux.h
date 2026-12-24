@@ -82,9 +82,8 @@ typedef void* hal_fd_t;
 /* eCos type definitions                                        */
 /* ============================================================ */
 
-/* Handles and callback data may contain pointers on 64-bit hosts. */
-typedef uintptr_t       cyg_handle_t;
-typedef uintptr_t       cyg_addrword_t;
+typedef unsigned int    cyg_handle_t;
+typedef unsigned int    cyg_addrword_t;
 typedef int             cyg_vector_t;
 typedef unsigned long long cyg_tick_count_t;
 typedef unsigned int    cyg_ucount;
@@ -334,9 +333,6 @@ void cyg_alarm_create(
 
 void cyg_alarm_initialize(cyg_handle_t handle, cyg_tick_count_t trigger, cyg_tick_count_t interval);
 void cyg_alarm_disable(cyg_handle_t handle);
-
-/* Stop and join all alarm watcher threads and release their descriptors. */
-void hal_alarm_shutdown(void);
 
 /* Counter/clock functions */
 cyg_handle_t cyg_real_time_clock(void);

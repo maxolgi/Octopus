@@ -19,16 +19,18 @@ struct RawMidiEvent {
 
 static const int NUM_TRACKS = 10;
 
-// Independent sequencer instances. Each starts in a fresh loader namespace,
-// so every instance owns its firmware globals, threads and callbacks. A
-// deleted module releases its slot and its namespace can be recreated.
+// Independent sequencer instances. Each is a dlopen'd copy of the engine
+// DSO (engines/engineN.so — identical content); distinct paths give
+// distinct handles, so every instance owns its firmware globals, threads
+// and callbacks. Slots are never freed: the engine is one-shot per DSO,
+// so a deleted module keeps its slot until Rack restarts.
 static const int MAX_ENGINE_SLOTS = 4;
 
 class EngineInstance {
 public:
-	// Load a fresh engine namespace, register callbacks, and start the engine.
-	// Returns false on failure (handle closed, slot stays free).
-	bool start(int slot, const std::string& statePath);
+	// dlopen engines/engine<slot>.so, register callbacks, start the
+	// engine. Returns false on failure (handle closed, slot stays free).
+	bool start(int slot);
 
 	bool started() const { return started_.load(); }
 	int slot() const { return slot_; }
@@ -57,7 +59,9 @@ public:
 	void send(const uint8_t* buf, int len) { api_.send_osc(buf, len); }
 
 	// Idempotent: joins the injector thread and stops this engine's
-	// threads so no frame or MIDI callback fires after teardown.
+	// threads so no frame or MIDI callback fires after teardown. Only
+	// reachable from shutdownAllEngines(); started instances are never
+	// destroyed individually.
 	void shutdown();
 
 	// Engine callbacks — sequencer/render threads, must not block.
@@ -114,10 +118,7 @@ private:
 // Returns a free engine instance (slot 1..MAX_ENGINE_SLOTS), or NULL when
 // all slots are taken or the DSOs are missing. Never fails partially: a
 // slot is occupied only by a running engine.
-EngineInstance* acquireEngine(const std::string& statePath);
-
-// Stop an instance, remove its slot, and unload its engine namespace.
-void releaseEngine(EngineInstance* instance);
+EngineInstance* acquireEngine();
 
 // Stops every engine instance. Called from the plugin's destroy() —
 // joinable std::threads destroyed at exit would call std::terminate(),

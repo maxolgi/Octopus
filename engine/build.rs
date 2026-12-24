@@ -63,9 +63,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed={}", root.join("src").display());
     println!("cargo:rerun-if-changed={}", root.join("include").display());
-    println!("cargo:rerun-if-changed={}", root.join("firmware").display());
     println!("cargo:rerun-if-changed={}", root.join("Makefile").display());
-    println!("cargo:rerun-if-env-changed=NEMO");
     println!(
         "cargo:rerun-if-changed={}",
         root.join("build_win.ps1").display()

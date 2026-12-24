@@ -18,7 +18,6 @@ static int out_port_b = -1;
 static int in_port = -1;
 static int queue_id = -1;
 static pthread_t input_thread;
-static int input_thread_started = 0;
 static volatile int input_running = 0;
 
 static int g_dev_out_a = -1;
@@ -96,8 +95,6 @@ void midi_list_devices(void) {
 #define ALSA_MIDI_CLOCK     3
 #define ALSA_MIDI_BENDER    4
 #define ALSA_MIDI_PRESSURE  6
-#define ALSA_MIDI_START     0xFA
-#define ALSA_MIDI_STOP      0xFC
 
 #define ALSA_MIDICLOCK_CLOCK     0xF8
 #define ALSA_MIDICLOCK_START     0xFA
@@ -112,7 +109,6 @@ void midi_init(int queue_ppqn) {
         fprintf(stderr, "midi_alsa: Failed to open ALSA sequencer: %s\n", snd_strerror(err));
         return;
     }
-    snd_seq_nonblock(seq_handle, 1);
 
     snd_seq_set_client_name(seq_handle, "Octopus");
 
@@ -168,10 +164,7 @@ void midi_init(int queue_ppqn) {
 
     /* Start MIDI input thread */
     input_running = 1;
-    if (pthread_create(&input_thread, NULL, midi_input_thread, NULL) == 0)
-        input_thread_started = 1;
-    else
-        input_running = 0;
+    pthread_create(&input_thread, NULL, midi_input_thread, NULL);
 }
 
 /* ============================================================ */
@@ -179,30 +172,13 @@ void midi_init(int queue_ppqn) {
 /* ============================================================ */
 
 /* Firmware functions for MIDI input interpretation */
-extern void read_MIDI_STATUS_BYTE(unsigned char midi_byte, unsigned char UART_ndx);
-extern void read_MIDI_DATA_BYTE(unsigned char midi_byte, unsigned char UART_ndx);
+extern void G_midi_interpret_REALTIME(unsigned char byte);
+extern void G_midi_interpret_NOTE_ON(unsigned char channel, unsigned char pitch, unsigned char velocity);
+extern void G_midi_interpret_CONTROL(unsigned char channel, unsigned char controller, unsigned char value);
+extern void G_midi_interpret_BENDER(unsigned char channel, unsigned char lsb, unsigned char msb);
+extern void G_midi_interpret_PRESSURE(unsigned char channel, unsigned char pressure);
 extern unsigned char G_clock_source;
 extern unsigned char G_run_bit;
-
-/* The single host input is firmware UART0. Realtime bytes use the hosted
- * clock path instead of the firmware's hardware-timer interpreter. */
-static void midi_input_byte(unsigned char byte) {
-    if (byte >= 0xF8) {
-        if (byte == ALSA_MIDICLOCK_CLOCK || byte == ALSA_MIDICLOCK_START ||
-            byte == ALSA_MIDICLOCK_CONTINUE || byte == ALSA_MIDICLOCK_STOP)
-            oct_send_midi_realtime(byte);
-        return;
-    }
-
-    cyg_scheduler_lock();
-    if (oct_engine_running()) {
-        if (byte & 0x80)
-            read_MIDI_STATUS_BYTE(byte, 0);
-        else
-            read_MIDI_DATA_BYTE(byte, 0);
-    }
-    cyg_scheduler_unlock();
-}
 
 /* External clock tempo smoothing state */
 static unsigned int clock_pulse_intervals[8];
@@ -221,56 +197,63 @@ void *midi_input_thread(void *arg) {
 
         if (r < 0) {
             if (r == -ENODEV) break;
-            usleep(1000);
             continue;
         }
 
+        cyg_scheduler_lock();
+
         switch (ev->type) {
             case SND_SEQ_EVENT_CLOCK:
-                midi_input_byte(ALSA_MIDICLOCK_CLOCK);
+                /* MIDI clock pulse — feed to firmware realtime interpreter */
+                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_CLOCK);
                 break;
 
             case SND_SEQ_EVENT_START:
-                midi_input_byte(ALSA_MIDICLOCK_START);
+                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_START);
                 break;
 
             case SND_SEQ_EVENT_CONTINUE:
-                midi_input_byte(ALSA_MIDICLOCK_CONTINUE);
+                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_CONTINUE);
                 break;
 
             case SND_SEQ_EVENT_STOP:
-                midi_input_byte(ALSA_MIDICLOCK_STOP);
+                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_STOP);
                 break;
 
             case SND_SEQ_EVENT_NOTEON:
-                midi_input_byte(0x90 | (ev->data.note.channel & 0x0F));
-                midi_input_byte(ev->data.note.note);
-                midi_input_byte(ev->data.note.velocity);
+                G_midi_interpret_NOTE_ON(
+                    ev->data.note.channel + 1,
+                    ev->data.note.note,
+                    ev->data.note.velocity);
                 break;
 
             case SND_SEQ_EVENT_NOTEOFF:
-                midi_input_byte(0x80 | (ev->data.note.channel & 0x0F));
-                midi_input_byte(ev->data.note.note);
-                midi_input_byte(0);
+                G_midi_interpret_NOTE_ON(
+                    ev->data.note.channel + 1,
+                    ev->data.note.note,
+                    0);
                 break;
 
             case SND_SEQ_EVENT_CONTROLLER:
-                midi_input_byte(0xB0 | (ev->data.control.channel & 0x0F));
-                midi_input_byte(ev->data.control.param);
-                midi_input_byte(ev->data.control.value);
+                G_midi_interpret_CONTROL(
+                    ev->data.control.channel + 1,
+                    ev->data.control.param,
+                    ev->data.control.value);
                 break;
 
             case SND_SEQ_EVENT_PITCHBEND:
                 {   int pb = ev->data.control.value + 8192;
-                    midi_input_byte(0xE0 | (ev->data.control.channel & 0x0F));
-                    midi_input_byte(pb & 0x7F);
-                    midi_input_byte((pb >> 7) & 0x7F);
+                    G_midi_interpret_BENDER(
+                        ev->data.control.channel + 1,
+                        pb & 0x7F,
+                        (pb >> 7) & 0x7F);
                 }
                 break;
 
             case SND_SEQ_EVENT_CHANPRESS:
-                midi_input_byte(0xD0 | (ev->data.control.channel & 0x0F));
-                midi_input_byte(ev->data.control.value);
+                G_midi_interpret_PRESSURE(
+                    ev->data.control.channel + 1,
+                    ev->data.control.value);
                 break;
 
             default:
@@ -278,6 +261,7 @@ void *midi_input_thread(void *arg) {
         }
 
         snd_seq_free_event(ev);
+        cyg_scheduler_unlock();
     }
 
     return NULL;
@@ -317,47 +301,16 @@ void midi_continue_queue(void) {
 void midi_send_event(int type, int val0, int val1, int val2, unsigned int timestamp) {
     if (g_oct_midi_tap) g_oct_midi_tap(type, val0, val1, val2);
 
-    if ((type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH ||
-         type == ALSA_MIDI_CC || type == ALSA_MIDI_BENDER ||
-         type == ALSA_MIDI_PRESSURE) && val0 > 32) {
-        oct_send_midi_virtual(type, val0, val1, val2);
-        return;
-    }
-
     if (!seq_handle) return;
 
     snd_seq_event_t ev;
+    snd_seq_ev_clear(&ev);
+
     int port = out_port_a;
     int channel = val0;
 
-    snd_seq_ev_clear(&ev);
-
-    if (type == ALSA_MIDI_CLOCK) {
-        int clock_type;
-        int output_port;
-        switch (val0) {
-            case ALSA_MIDICLOCK_CLOCK:  clock_type = SND_SEQ_EVENT_CLOCK; break;
-            case ALSA_MIDICLOCK_START:  clock_type = SND_SEQ_EVENT_START; break;
-            case ALSA_MIDICLOCK_CONTINUE: clock_type = SND_SEQ_EVENT_CONTINUE; break;
-            case ALSA_MIDICLOCK_STOP:   clock_type = SND_SEQ_EVENT_STOP; break;
-            default: return;
-        }
-        for (output_port = 0; output_port < 2; output_port++) {
-            int p = output_port == 0 ? out_port_a : out_port_b;
-            if (p < 0) continue;
-            snd_seq_ev_clear(&ev);
-            ev.type = clock_type;
-            snd_seq_ev_set_source(&ev, p);
-            snd_seq_ev_set_subs(&ev);
-            snd_seq_ev_set_direct(&ev);
-            snd_seq_event_output_direct(seq_handle, &ev);
-        }
-        return;
-    }
-
     if (type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH || type == ALSA_MIDI_CC ||
-        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE ||
-        type == ALSA_MIDI_START || type == ALSA_MIDI_STOP) {
+        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE) {
 
         if (val0 > 16 && val0 <= 32) {
             port = out_port_b;
@@ -394,12 +347,16 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
         case ALSA_MIDI_PRESSURE:
             snd_seq_ev_set_chanpress(&ev, channel, val1);
             break;
-        case ALSA_MIDI_START:
-            ev.type = SND_SEQ_EVENT_START;
-            break;
-        case ALSA_MIDI_STOP:
-            ev.type = SND_SEQ_EVENT_STOP;
-            break;
+        case ALSA_MIDI_CLOCK:
+            switch (val0) {
+                case ALSA_MIDICLOCK_CLOCK:  ev.type = SND_SEQ_EVENT_CLOCK; break;
+                case ALSA_MIDICLOCK_START:  ev.type = SND_SEQ_EVENT_START; break;
+                case ALSA_MIDICLOCK_CONTINUE: ev.type = SND_SEQ_EVENT_CONTINUE; break;
+                case ALSA_MIDICLOCK_STOP:   ev.type = SND_SEQ_EVENT_STOP; break;
+            }
+            /* Send MIDI clock out immediately. */
+            snd_seq_event_output_direct(seq_handle, &ev);
+            return;
     }
 
     snd_seq_event_output_direct(seq_handle, &ev);
@@ -475,10 +432,7 @@ void midi_cleanup(void) {
      * the thread sees input_running=0 and exits. */
     input_running = 0;
     snd_seq_nonblock(seq_handle, 1);
-    if (input_thread_started) {
-        pthread_join(input_thread, NULL);
-        input_thread_started = 0;
-    }
+    pthread_join(input_thread, NULL);
 
     snd_seq_close(seq_handle);
     seq_handle = NULL;

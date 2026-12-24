@@ -64,23 +64,21 @@ POSIX semaphores, and timerfd. No original firmware logic is modified (only
 
 | Address | Args | Maps to |
 |---|---|---|
-| `/key` | `ii` (index 0–260, press 1/release 0) | `executeKey(index)` |
-| `/rotary` | `ii` (id 0–20, INC=2/DEC=1) | `executeRot()` |
-| `/transport` | `s` ("start"/"stop"/"pause"/"continue") | transport state |
-| `/tempo` | `i` (bpm 10–199) | `G_master_tempo` |
-| `/zoom` | `i` (level 0–14) | `G_zoom_level` |
-| `/clocksource` | `i` (0=OFF, 1=INT, 2=EXT) | `G_clock_source` |
-| `/quit` | — | clean shutdown |
-
-Input addresses also accept the optional `/octopus/` prefix, including
-name-based forms such as `/octopus/key/REC`.
+| `/octopus/key` | `ii` (index 1–260, press 1/release 0) | `executeKey(index)` |
+| `/octopus/rotary` | `ii` (id 0–20, INC=2/DEC=1) | `executeRot()` |
+| `/octopus/transport` | `s` ("start"/"stop"/"pause"/"continue") | transport state |
+| `/octopus/tempo` | `i` (bpm 10–199) | `G_master_tempo` |
+| `/octopus/zoom` | `i` (level 0–14) | `G_zoom_level` |
+| `/octopus/clocksource` | `i` (0=OFF, 1=INT, 2=EXT) | `G_clock_source` |
+| `/octopus/quit` | — | clean shutdown |
 
 **Output (engine → control surface):**
 
 | Address | Args | Content |
 |---|---|---|
-| `/mir` | `b` (170-byte blob) | Full MIR LED framebuffer |
-| `/transport` | `i` | Playing (1) / stopped (0) |
+| `/octopus/mir` | `b` (170-byte blob) | Full MIR LED framebuffer |
+| `/octopus/blink` | `i` | Master blinker phase |
+| `/octopus/transport` | `i` | Playing (1) / stopped (0) |
 
 ### Key Index Reference
 
@@ -146,18 +144,13 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-For the Nemo variant on Windows, set `$env:NEMO = "1"` before running the
-same build commands. `build_win.ps1` then uses Nemo objects and include paths.
-
-The HTML control surfaces (`web_gui.html`, `/modern` → `web_gui_modern.html`,
-and `/nemo` → `web_gui_nemo.html`) are embedded by the Rust hosts at compile
-time, so changes require a rebuild; `web_gui.py` reads them from disk.
+The HTML control surface (`web_gui.html`, `/modern` → `web_gui_modern.html`)
+is the same everywhere — the Rust hosts embed it at compile time, so changes
+require a rebuild; `web_gui.py` reads it from disk.
 
 ## Persistence
 
-State auto-loads on startup from `octopus_state.bin`. It saves on exit only with
-`--autosave` or the GUI's Save state on exit option; explicit `/save`, GRID+PGM,
-and Rack patch save are separate paths.
+State auto-saves on exit to `octopus_state.bin` and auto-loads on startup.
 Uses the firmware's PersistentV2 serialization format (PersPageExport/Import).
 
 ## Testing
@@ -177,13 +170,12 @@ python3 tests/test_phase4.py
 ```bash
 make            # Octopus (10 tracks × 16 steps)
 make NEMO=1     # Nemo (8 visible tracks, Cadence, Wilson windowing)
-NEMO=1 cargo build --release  # hosted Nemo engine + /nemo web surface
 make clean
 ```
 
 ## Modifications to Original Firmware
 
-The port applies small, guarded firmware patches from `patches/01`–`09`.
+20 files modified in the `firmware/` submodule (all minimal, guarded by `#ifdef`). Split across two patch files:
 
 ### Core port — `patches/01`–`05`
 
@@ -205,13 +197,6 @@ The port applies small, guarded firmware patches from `patches/01`–`09`.
 - `key_PAGE_sel_NONE_BIRDSEYE.h`, `key_PAGE_sel_STEP.h`, `key_PAGE_sel_TRACK.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
 - `Intr_KEY_GRID.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
 - `play_functions.h`, `play_play.h` — minor whitespace
-
-### Host and Nemo fixes — `patches/07`–`09`
-
-- `07` — keyboard transpose no longer indexes beyond the 16-element event arrays.
-- `08` — hosted Nemo includes, hardware-driver guards, transpose display fixes,
-  and size-based MIR clearing.
-- `09` — MIR initialization covers all five color planes on every platform.
 
 Patches are stored in `patches/`. See `scripts/setup-firmware.sh` for fork setup.
 

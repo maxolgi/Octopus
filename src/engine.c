@@ -7,12 +7,7 @@
  */
 
 /* Pull in the entire firmware — same include chain as original main.c. */
-#ifdef NEMO
-#define HEADER(FILE) <FILE>
-#include "_NEMO_global/NEMO_includes.h"
-#else
 #include "_OCT_global/includes.h"
-#endif
 #include "_OCT_global/flash-block.h"
 #include "_OCT_objects/PersistentV2.h"
 
@@ -35,7 +30,6 @@
 /* Sequencer thread — replaces Timer1 ISR + driveSequencer      */
 /* ============================================================ */
 static volatile int sequencer_running = 0;
-static int sequencer_thread_started = 0;
 static pthread_t sequencer_pthread;
 volatile int main_running = 1;
 
@@ -209,12 +203,8 @@ static void *sequencer_thread_func(void *arg) {
     return NULL;
 }
 
-static void start_sequencer_thread(void) {
-    sequencer_running = 1;
-    if (pthread_create(&sequencer_pthread, NULL, sequencer_thread_func, NULL) == 0)
-        sequencer_thread_started = 1;
-    else
-        sequencer_running = 0;
+static void start_sequencer_thread(void) {    sequencer_running = 1;
+    pthread_create(&sequencer_pthread, NULL, sequencer_thread_func, NULL);
 }
 
 /* ============================================================ */
@@ -258,20 +248,9 @@ void save_state(const char *filepath) {
 
 int g_oct_state_loaded = 0;
 
-static void assign_loaded_track_pointers(void) {
-    unsigned int p, row;
-    for (p = 0; p < MAX_NROF_PAGES; p++) {
-        for (row = 0; row < MATRIX_NROF_ROWS; row++) {
-            Page_repository[p].Track[row] =
-                &Track_repository[row + p * MATRIX_NROF_ROWS];
-        }
-    }
-}
-
 static void load_state(const char *filepath) {
     FILE *f = fopen(filepath, "rb");
-    if (!f) return;
-    extern void PersPageImport(const card8*, size_t, Pagestruct*);
+    if (!f) return;    extern void PersPageImport(const card8*, size_t, Pagestruct*);
     extern void PersGridImport(const card8*, size_t);
 
     char tag[4];
@@ -280,50 +259,26 @@ static void load_state(const char *filepath) {
 
     while (fread(tag, 1, 4, f) == 4 && fread(&sz, 4, 1, f) == 1) {
         card8 buf[65536];
-        PersistentHeaderTp *header;
-        if (sz > sizeof(buf) || sz < sizeof(PersistentHeaderTp)) break;
+        if (sz > sizeof(buf)) break;
         if (fread(buf, 1, sz, f) != sz) break;
-        header = (PersistentHeaderTp *)buf;
 
         if (memcmp(tag, "GRID", 4) == 0) {
-            if (header->version == 1) {
-                if (sz < sizeof(GridPersistentV1)) break;
-            } else if (header->version == 2) {
-                if (sz < sizeof(GridPersistentV2)) break;
-            } else {
-                break;
-            }
             PersGridImport(buf, sz);
-            if (GRID_CURSOR >= MAX_NROF_PAGES) {
-                fprintf(stderr, "engine: invalid grid cursor in state; using page 0\n");
-                GRID_CURSOR = 0;
-            }
             grid_loaded = 1;
         } else if (memcmp(tag, "PAGE", 4) == 0) {
-            if (header->version == 1) {
-                PagePersistentV1 *pp = (PagePersistentV1 *)buf;
-                if (sz < sizeof(PagePersistentV1)) break;
-                if (pp->pageNdx < MAX_NROF_PAGES) {
-                    PersPageImport(buf, sz, &Page_repository[pp->pageNdx]);
-                    pages_loaded++;
-                }
-            } else if (header->version == 2) {
-                PagePersistentV2 *pp = (PagePersistentV2 *)buf;
-                if (sz < sizeof(PagePersistentV2)) break;
-                if (pp->pageNdx < MAX_NROF_PAGES) {
-                    PersPageImport(buf, sz, &Page_repository[pp->pageNdx]);
-                    pages_loaded++;
-                }
-            } else {
-                break;
+            PagePersistentV2 *pp = (PagePersistentV2 *)buf;
+            if (pp->pageNdx < MAX_NROF_PAGES) {
+                PersPageImport(buf, sz, &Page_repository[pp->pageNdx]);
+                pages_loaded++;
             }
         }
     }
 
-    /* Reassign pointers without resetting imported track attributes. */
+    /* Re-assign Step and Track pointers */
     extern void Page_repository_assign_Steps(void);
+    extern void Page_repository_assign_Tracks(void);
     Page_repository_assign_Steps();
-    assign_loaded_track_pointers();
+    Page_repository_assign_Tracks();
 
     fclose(f);
     fprintf(stderr, "engine: state loaded (%d pages, grid=%d)\n", pages_loaded, grid_loaded);
@@ -336,20 +291,14 @@ static void load_state(const char *filepath) {
 /* ============================================================ */
 
 static int engine_started = 0;
-static int engine_ever_started = 0;
 int oct_engine_start(const oct_engine_opts_t *opts) {
     oct_engine_opts_t def;
     unsigned int pvalue = 0;
 
-    if (engine_ever_started) {
+    if (engine_started) {
         fprintf(stderr, "engine: already started (one start per process)\n");
         return -1;
     }
-
-    /* Initialize the scheduler mutex before any worker can contend for it. */
-    cyg_scheduler_lock();
-    cyg_scheduler_unlock();
-
     if (!opts) {
         def.osc_udp_port = 8000;
         def.out_a = -1;
@@ -405,10 +354,6 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
     /* Update timer refill (tempo) */
     G_TIMER_REFILL_update();
 
-    /* Commands may arrive as soon as the OSC server starts. */
-    engine_started = 1;
-    engine_ever_started = 1;
-
     /* Start OSC server (input from control surface) — optional when hosted;
      * the host injects commands directly via oct_send_osc(). */
     if (opts->osc_udp_port > 0) {
@@ -423,6 +368,8 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
     /* Start the sequencer */
     sequencer_START();
     start_sequencer_thread();
+
+    engine_started = 1;
 
     {
         int client_id = midi_get_client_id();
@@ -514,65 +461,23 @@ static void oct_ext_clock_pulse(void) {
     }
     last_ns = ns;
 
-    /* Drive the sequencer: 2 internal ticks per MIDI clock byte. The caller
-     * holds the scheduler lock and has checked that the engine is running. */
+    /* Drive the sequencer: 2 internal ticks per MIDI clock byte */
+    cyg_scheduler_lock();
     driveSequencer();
     driveSequencer();
+    cyg_scheduler_unlock();
 }
 
 void oct_send_midi_realtime(unsigned char byte) {
-    cyg_scheduler_lock();
-    if (!engine_started) {
-        cyg_scheduler_unlock();
-        return;
-    }
     if (byte == MIDICLOCK_CLOCK) {
         oct_ext_clock_pulse();
     } else {
         /* START/CONTINUE/STOP — same interpreter as MIDI-in. It checks
          * G_clock_source == EXT itself and touches no hardware timers. */
+        cyg_scheduler_lock();
         G_midi_interpret_REALTIME(byte);
+        cyg_scheduler_unlock();
     }
-    cyg_scheduler_unlock();
-}
-
-void oct_send_midi_virtual(int type, int val0, int val1, int val2) {
-    unsigned char status;
-    unsigned char channel;
-    unsigned char uart;
-
-    if (val0 < 33 || val0 > 64) return;
-    channel = (unsigned char)(val0 > 48 ? val0 - 48 : val0 - 32);
-    uart = val0 > 48 ? 1 : 0;
-
-    switch (type) {
-        case MIDI_NOTE:
-            status = val2 == 0 ? 0x80 : 0x90;
-            break;
-        case MIDI_PGMCH:
-            status = 0xC0;
-            break;
-        case MIDI_CC:
-            status = 0xB0;
-            break;
-        case MIDI_BENDER:
-            status = 0xE0;
-            break;
-        case MIDI_PRESSURE:
-            status = 0xD0;
-            break;
-        default:
-            return;
-    }
-
-    cyg_scheduler_lock();
-    if (engine_started) {
-        read_MIDI_STATUS_BYTE(status | (channel - 1), uart);
-        read_MIDI_DATA_BYTE(val1, uart);
-        if (type != MIDI_PGMCH && type != MIDI_PRESSURE)
-            read_MIDI_DATA_BYTE(val2, uart);
-    }
-    cyg_scheduler_unlock();
 }
 
 void oct_set_midi_callback(oct_midi_cb_t cb) {
@@ -580,42 +485,34 @@ void oct_set_midi_callback(oct_midi_cb_t cb) {
 }
 
 void oct_save_state(const char *filepath) {
-    cyg_scheduler_lock();
     save_state(filepath ? filepath : g_oct_state_path);
-    cyg_scheduler_unlock();
 }
 
 void oct_engine_stop(void) {
     if (!engine_started) return;
     engine_started = 0;
-    sequencer_running = 0;
 
     fprintf(stderr, "engine: shutting down...\n");
     fflush(stderr);
+    sequencer_STOP(true);
+    sequencer_running = 0;
 
-    /* Stop control-surface callbacks before touching firmware state. */
     osc_server_stop();
     osc_render_stop();
 
 #ifdef _WIN32
-    /* Don't pthread_join — the MMCSS thread may take too long to clean up. */
+    /* Give the sequencer thread a moment to notice sequencer_running=0
+     * and exit its loop. Don't pthread_join — the MMCSS thread may
+     * take too long to clean up. */
     Sleep(50);
-#else
-    if (sequencer_thread_started) {
-        pthread_join(sequencer_pthread, NULL);
-        sequencer_thread_started = 0;
-    }
-#endif
 
-    /* MIDI input checks engine_started under the same lock, so it cannot
-     * interpret another byte after this point. */
-    cyg_scheduler_lock();
-    sequencer_STOP(true);
-    cyg_scheduler_unlock();
-
-    /* Close MIDI devices on every platform after the last firmware call. */
+    /* Close MIDI devices before the host continues teardown. If winmm
+     * handles are still open at process exit, the DLL detach handler
+     * can hang, creating an unkillable zombie process. */
     midi_cleanup();
-    hal_alarm_shutdown();
+#else
+    pthread_join(sequencer_pthread, NULL);
+#endif
     fprintf(stderr, "engine: stopped\n");
     fflush(stderr);
 }

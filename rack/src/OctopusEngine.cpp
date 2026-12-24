@@ -1,10 +1,6 @@
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
 #include "OctopusEngine.hpp"
 #include "plugin.hpp"
 #include <dlfcn.h>
-#include <link.h>
 
 #include <chrono>
 #include <cstdio>
@@ -39,29 +35,23 @@ static const oct_midi_cb_t MIDI_TRAMPS[MAX_ENGINE_SLOTS] = {
 	&midiTramp<1>, &midiTramp<2>, &midiTramp<3>, &midiTramp<4>,
 };
 
-EngineInstance* acquireEngine(const std::string& statePath) {
+EngineInstance* acquireEngine() {
 	for (int slot = 1; slot <= MAX_ENGINE_SLOTS; slot++) {
 		if (g_slots[slot - 1])
 			continue;
 		EngineInstance* e = new EngineInstance();
-		if (e->start(slot, statePath))
+		if (e->start(slot))
 			return e;
 		delete e;  // start() failed; try the next slot
 	}
 	return NULL;
 }
 
-void releaseEngine(EngineInstance* instance) {
-	if (!instance) return;
-	int slot = instance->slot();
-	if (slot >= 1 && slot <= MAX_ENGINE_SLOTS && g_slots[slot - 1] == instance)
-		g_slots[slot - 1] = NULL;
-	delete instance;
-}
-
 void shutdownAllEngines() {
-	for (int i = 0; i < MAX_ENGINE_SLOTS; i++)
-		releaseEngine(g_slots[i]);
+	for (int i = 0; i < MAX_ENGINE_SLOTS; i++) {
+		if (g_slots[i])
+			g_slots[i]->shutdown();
+	}
 }
 
 // *(void**)&fn = dlsym(...) is the POSIX-blessed idiom for function
@@ -89,17 +79,11 @@ bool EngineInstance::loadApi() {
 	return true;
 }
 
-bool EngineInstance::start(int slot, const std::string& statePath) {
+bool EngineInstance::start(int slot) {
 	slot_ = slot;
 
 	std::string path = pluginInstance->path + "/engines/engine" + std::to_string(slot) + ".so";
-#ifdef __linux__
-	// A new loader namespace gives each module independent firmware globals,
-	// even when a previous module used the same DSO path.
-	dlh_ = dlmopen(LM_ID_NEWLM, path.c_str(), RTLD_LOCAL | RTLD_NOW);
-#else
 	dlh_ = dlopen(path.c_str(), RTLD_LOCAL | RTLD_NOW);
-#endif
 	if (!dlh_) {
 		fprintf(stderr, "octopus: dlopen %s: %s\n", path.c_str(), dlerror());
 		return false;
@@ -110,11 +94,9 @@ bool EngineInstance::start(int slot, const std::string& statePath) {
 		return false;
 	}
 
-	// The module supplies a patch-storage path. Keep the old slot-based
-	// fallback for callers that do not provide one.
-	if (!statePath.empty())
-		statePath_ = statePath;
-	else if (slot == 1)
+	// State file: slot 1 keeps the historical path; later slots get
+	// their own so several instances stay independent.
+	if (slot == 1)
 		statePath_ = rack::asset::userDir + "/octopus_state.bin";
 	else
 		statePath_ = rack::asset::userDir + "/octopus_state_" + std::to_string(slot) + ".bin";
@@ -209,15 +191,9 @@ void EngineInstance::shutdown() {
 }
 
 EngineInstance::~EngineInstance() {
+	// No-op for running instances (never destroyed); only reached when
+	// start() failed, in which case shutdown() sees started_ == false.
 	shutdown();
-#ifdef __linux__
-	// engine_stop() has joined the engine and alarm threads. Other platforms
-	// retain the handle because their sequencer shutdown is not joinable.
-	if (dlh_) {
-		dlclose(dlh_);
-		dlh_ = NULL;
-	}
-#endif
 }
 
 uint64_t EngineInstance::mirVersion() {
@@ -231,14 +207,12 @@ void EngineInstance::copyMir(uint8_t out[170]) {
 }
 
 int EngineInstance::drainMidi(RawMidiEvent* out, int max) {
-	// Never block the audio thread behind a sequencer callback.
-	if (!midiMutex_.try_lock()) return 0;
+	std::lock_guard<std::mutex> lock(midiMutex_);
 	int n = midiCount_ < max ? midiCount_ : max;
 	std::memcpy(out, midi_, n * sizeof(RawMidiEvent));
 	midiCount_ -= n;
 	if (midiCount_ > 0)
 		std::memmove(midi_, midi_ + n, midiCount_ * sizeof(RawMidiEvent));
-	midiMutex_.unlock();
 	return n;
 }
 

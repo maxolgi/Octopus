@@ -100,12 +100,6 @@ pub struct Engine {
     state_path: CString,
 }
 
-impl Drop for Engine {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
 impl Engine {
     /// Start the engine in hosted mode.
     pub fn start(opts: &Options) -> Result<Engine, String> {

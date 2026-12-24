@@ -26,8 +26,6 @@ extern oct_midi_cb_t g_oct_midi_tap;
 #define ALSA_MIDI_CLOCK     3
 #define ALSA_MIDI_BENDER    4
 #define ALSA_MIDI_PRESSURE  6
-#define ALSA_MIDI_START     0xFA
-#define ALSA_MIDI_STOP      0xFC
 
 #define ALSA_MIDICLOCK_CLOCK     0xF8
 #define ALSA_MIDICLOCK_START     0xFA
@@ -50,30 +48,13 @@ static pthread_t input_pthread;
 static volatile int input_running = 0;
 
 /* Firmware functions for MIDI input interpretation (same as midi_alsa.c) */
-extern void read_MIDI_STATUS_BYTE(unsigned char midi_byte, unsigned char UART_ndx);
-extern void read_MIDI_DATA_BYTE(unsigned char midi_byte, unsigned char UART_ndx);
+extern void G_midi_interpret_REALTIME(unsigned char byte);
+extern void G_midi_interpret_NOTE_ON(unsigned char channel, unsigned char pitch, unsigned char velocity);
+extern void G_midi_interpret_CONTROL(unsigned char channel, unsigned char controller, unsigned char value);
+extern void G_midi_interpret_BENDER(unsigned char channel, unsigned char lsb, unsigned char msb);
+extern void G_midi_interpret_PRESSURE(unsigned char channel, unsigned char pressure);
 extern unsigned char G_clock_source;
 extern unsigned char G_run_bit;
-
-/* The single host input is firmware UART0. Realtime bytes use the hosted
- * clock path instead of the firmware's hardware-timer interpreter. */
-static void midi_input_byte(unsigned char byte) {
-    if (byte >= 0xF8) {
-        if (byte == ALSA_MIDICLOCK_CLOCK || byte == ALSA_MIDICLOCK_START ||
-            byte == ALSA_MIDICLOCK_CONTINUE || byte == ALSA_MIDICLOCK_STOP)
-            oct_send_midi_realtime(byte);
-        return;
-    }
-
-    cyg_scheduler_lock();
-    if (oct_engine_running()) {
-        if (byte & 0x80)
-            read_MIDI_STATUS_BYTE(byte, 0);
-        else
-            read_MIDI_DATA_BYTE(byte, 0);
-    }
-    cyg_scheduler_unlock();
-}
 
 /* ============================================================ */
 /* Device enumeration                                           */
@@ -245,7 +226,7 @@ void midi_list_devices(void) {
 /* ============================================================ */
 
 /* winmm calls us from its own thread via the callback function.
- * Feed the same byte stream to the firmware interpreter as midi_alsa.c. */
+ * We translate to the same G_midi_interpret_* calls as midi_alsa.c. */
 
 static void CALLBACK midi_in_callback(HMIDIIN hMidiIn, UINT wMsg,
                                        DWORD_PTR dwInstance, DWORD_PTR dwParam1,
@@ -261,31 +242,39 @@ static void CALLBACK midi_in_callback(HMIDIIN hMidiIn, UINT wMsg,
     unsigned char data1  = (msg >> 8) & 0xFF;
     unsigned char data2  = (msg >> 16) & 0xFF;
 
+    cyg_scheduler_lock();
+
+    /* Realtime messages */
     if (status >= 0xF8) {
-        midi_input_byte(status);
+        G_midi_interpret_REALTIME(status);
+        cyg_scheduler_unlock();
         return;
     }
 
-    switch (status & 0xF0) {
+    unsigned char channel = (status & 0x0F) + 1;  /* firmware uses 1-based channels */
+    unsigned char msg_type = status & 0xF0;
+
+    switch (msg_type) {
         case 0x90:  /* Note On */
-        case 0xB0:  /* Control Change */
-        case 0xE0:  /* Pitch Bend */
-            midi_input_byte(status);
-            midi_input_byte(data1);
-            midi_input_byte(data2);
+            G_midi_interpret_NOTE_ON(channel, data1, data2);
             break;
         case 0x80:  /* Note Off */
-            midi_input_byte(status);
-            midi_input_byte(data1);
-            midi_input_byte(0);
+            G_midi_interpret_NOTE_ON(channel, data1, 0);
+            break;
+        case 0xB0:  /* Control Change */
+            G_midi_interpret_CONTROL(channel, data1, data2);
+            break;
+        case 0xE0:  /* Pitch Bend */
+            G_midi_interpret_BENDER(channel, data1, data2);
             break;
         case 0xD0:  /* Channel Pressure */
-            midi_input_byte(status);
-            midi_input_byte(data1);
+            G_midi_interpret_PRESSURE(channel, data1);
             break;
         default:
             break;
     }
+
+    cyg_scheduler_unlock();
 }
 
 /* ============================================================ */
@@ -360,13 +349,6 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
 
     if (g_oct_midi_tap) g_oct_midi_tap(type, val0, val1, val2);
 
-    if ((type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH ||
-         type == ALSA_MIDI_CC || type == ALSA_MIDI_BENDER ||
-         type == ALSA_MIDI_PRESSURE) && val0 > 32) {
-        oct_send_midi_virtual(type, val0, val1, val2);
-        return;
-    }
-
     if (!hMidiOut_A && !hMidiOut_B) return;
 
     /* Route by channel: 1-16 -> A, 17-32 -> B, 33-48 -> A, 49-64 -> B */
@@ -374,8 +356,7 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
     int channel = val0;
 
     if (type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH || type == ALSA_MIDI_CC ||
-        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE ||
-        type == ALSA_MIDI_START || type == ALSA_MIDI_STOP) {
+        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE) {
 
         if (val0 > 16 && val0 <= 32) {
             hOut = hMidiOut_B ? hMidiOut_B : hMidiOut_A;
@@ -420,12 +401,6 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
         case ALSA_MIDI_PRESSURE:
             msg = ((DWORD)val1 << 8) | (0xD0 | (channel & 0x0F));
             midiOutShortMsg(hOut, msg);
-            break;
-        case ALSA_MIDI_START:
-            if (hOut) midiOutShortMsg(hOut, 0xFA);
-            break;
-        case ALSA_MIDI_STOP:
-            if (hOut) midiOutShortMsg(hOut, 0xFC);
             break;
         case ALSA_MIDI_CLOCK: {
             /* System Real-Time messages — single byte */
