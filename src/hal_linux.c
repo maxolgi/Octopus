@@ -344,6 +344,7 @@ typedef struct {
     cyg_tick_count_t interval;
     int callback_active;
     int watcher_started;
+    int shutdown;
 #ifdef _WIN32
     HANDLE wake_event;
 #else
@@ -485,6 +486,10 @@ static void *hal_alarm_watcher(void *arg) {
 
     for (;;) {
         pthread_mutex_lock(&control->lock);
+        if (control->shutdown) {
+            pthread_mutex_unlock(&control->lock);
+            break;
+        }
         generation = control->generation;
         pthread_mutex_unlock(&control->lock);
 
@@ -683,6 +688,66 @@ void cyg_alarm_disable(cyg_handle_t handle) {
     hal_alarm_drain_timer(alarm);
     hal_alarm_signal_wake(control);
     pthread_mutex_unlock(&control->lock);
+}
+
+void hal_alarm_shutdown(void) {
+    int i;
+
+    for (i = 0; i < hal_alarm_count; i++) {
+        cyg_alarm *alarm = hal_alarm_registry[i];
+        hal_alarm_control *control = &hal_alarm_controls[i];
+        if (!alarm) continue;
+
+        pthread_mutex_lock(&control->lock);
+        hal_alarm_wait_callback(control);
+        control->shutdown = 1;
+        alarm->active = 0;
+        control->generation++;
+        hal_alarm_disarm(alarm);
+        hal_alarm_drain_timer(alarm);
+        hal_alarm_signal_wake(control);
+        pthread_mutex_unlock(&control->lock);
+    }
+
+    for (i = 0; i < hal_alarm_count; i++) {
+        cyg_alarm *alarm = hal_alarm_registry[i];
+        hal_alarm_control *control = &hal_alarm_controls[i];
+        if (!alarm) continue;
+        if (control->watcher_started &&
+            !pthread_equal(pthread_self(), alarm->watcher_tid))
+            pthread_join(alarm->watcher_tid, NULL);
+        control->watcher_started = 0;
+
+        pthread_mutex_lock(&control->lock);
+#ifdef _WIN32
+        if (alarm->htimer) {
+            CloseHandle(alarm->htimer);
+            alarm->htimer = NULL;
+        }
+        if (control->wake_event) {
+            CloseHandle(control->wake_event);
+            control->wake_event = NULL;
+        }
+#else
+        if (alarm->tfd >= 0) {
+            close(alarm->tfd);
+            alarm->tfd = -1;
+        }
+        if (control->wake_fds[0] >= 0) {
+            close(control->wake_fds[0]);
+            control->wake_fds[0] = -1;
+        }
+        if (control->wake_fds[1] >= 0) {
+            close(control->wake_fds[1]);
+            control->wake_fds[1] = -1;
+        }
+#endif
+        pthread_mutex_unlock(&control->lock);
+        pthread_cond_destroy(&control->callback_done);
+        pthread_mutex_destroy(&control->lock);
+        hal_alarm_registry[i] = NULL;
+    }
+    hal_alarm_count = 0;
 }
 
 /* ============================================================ */

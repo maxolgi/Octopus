@@ -610,6 +610,7 @@ void oct_engine_stop(void) {
 
     /* Close MIDI devices on every platform after the last firmware call. */
     midi_cleanup();
+    hal_alarm_shutdown();
     fprintf(stderr, "engine: stopped\n");
     fflush(stderr);
 }
