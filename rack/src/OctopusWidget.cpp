@@ -296,21 +296,29 @@ void SurfaceWidget::buildTables() {
 		keys_.push_back(b);
 	}
 
-	// Side bow (chords): tight arc concentric with the circle, outside the
-	// outer ring — starts lower under STP, sweeps up to the TPO key's
-	// radial line (slot 10, 112.5°)
-	for (int i = 0; i < 8; i++) {
-		float a = (180.f - i * (67.5f / 7.f)) * M_PI / 180.f;
-		math::Vec c(CIRCLE_CX + R_ARC * std::sin(a), CIRCLE_CY - R_ARC * std::cos(a));
-		KeyButton b;
-		b.key = CHORDS[i].key;
-		b.label = CHORDS[i].label;
-		b.r = math::Rect(c.x - 10.f, c.y - 8.f, 20.f, 16.f);
-		b.ledSet = CHORDS[i].ledSet;
-		b.ledRow = CHORDS[i].ledRow;
-		b.ledBit = CHORDS[i].ledBit;
-		b.style = 1;
-		keys_.push_back(b);
+	// Side bow (chords): ALN anchored below STP on the R_ARC circle, then
+	// a flatter curve — every x step stays >= 20px so neighbors never
+	// overlap, while the vertical gap growth is halved versus the
+	// concentric circle (~2px/step instead of ~4px/step) so C6 ends lower.
+	static const float CHORD_DX[7] = {27.5f, 26.f, 24.5f, 23.f, 21.5f, 20.5f, 20.f};
+	static const float CHORD_DY[7] = {2.f, 4.5f, 6.5f, 8.7f, 10.8f, 12.9f, 15.1f};
+	{
+		math::Vec c(CIRCLE_CX, CIRCLE_CY + R_ARC);
+		for (int i = 0; i < 8; i++) {
+			if (i > 0) {
+				c.x += CHORD_DX[i - 1];
+				c.y -= CHORD_DY[i - 1];
+			}
+			KeyButton b;
+			b.key = CHORDS[i].key;
+			b.label = CHORDS[i].label;
+			b.r = math::Rect(c.x - 10.f, c.y - 8.f, 20.f, 16.f);
+			b.ledSet = CHORDS[i].ledSet;
+			b.ledRow = CHORDS[i].ledRow;
+			b.ledBit = CHORDS[i].ledBit;
+			b.style = 1;
+			keys_.push_back(b);
+		}
 	}
 
 	// TPO rotary (index 0)
