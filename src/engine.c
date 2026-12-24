@@ -513,6 +513,7 @@ void oct_engine_stop(void) {
 #else
     pthread_join(sequencer_pthread, NULL);
 #endif
+    hal_alarm_shutdown();
     fprintf(stderr, "engine: stopped\n");
     fflush(stderr);
 }

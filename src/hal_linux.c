@@ -8,6 +8,11 @@
 
 #include "hal_linux.h"
 
+#ifndef _WIN32
+#include <poll.h>
+#endif
+#include <limits.h>
+
 /* Global state */
 int hal_debug_enabled = 0;
 unsigned long long hal_clock_counter = 0;
@@ -330,6 +335,25 @@ void cyg_semaphore_peek(cyg_sem_t *sem, int *count) {
 static cyg_alarm *hal_alarm_registry[HAL_MAX_ALARMS];
 static int hal_alarm_count = 0;
 
+typedef struct {
+    cyg_alarm *alarm;
+    pthread_mutex_t lock;
+    pthread_cond_t callback_done;
+    pthread_t callback_tid;
+    unsigned long generation;
+    cyg_tick_count_t interval;
+    int callback_active;
+    int watcher_started;
+    int shutdown;
+#ifdef _WIN32
+    HANDLE wake_event;
+#else
+    int wake_fds[2];
+#endif
+} hal_alarm_control;
+
+static hal_alarm_control hal_alarm_controls[HAL_MAX_ALARMS];
+
 /* Counter/clock handles — dummy */
 static cyg_handle_t hal_counter_handle = 1;
 
@@ -342,35 +366,187 @@ void cyg_clock_to_counter(cyg_handle_t clock, cyg_handle_t *counter) {
     *counter = hal_counter_handle;
 }
 
-/* Alarm watcher thread function */
-static void *hal_alarm_watcher(void *arg) {
-    cyg_alarm *alarm = (cyg_alarm *)arg;
-
+static void hal_alarm_signal_wake(hal_alarm_control *control) {
 #ifdef _WIN32
-    /* Windows: waitable timer approach */
-    while (alarm->active) {
-        if (WaitForSingleObject(alarm->htimer, INFINITE) != WAIT_OBJECT_0) {
-            break;
-        }
-        if (alarm->handler && alarm->active) {
-            alarm->handler(alarm->handle, alarm->data);
+    if (control->wake_event) SetEvent(control->wake_event);
+#else
+    unsigned char byte = 1;
+    if (control->wake_fds[1] >= 0) {
+        ssize_t written = write(control->wake_fds[1], &byte, 1);
+        (void)written;
+    }
+#endif
+}
+
+static void hal_alarm_clear_wake(hal_alarm_control *control) {
+#ifndef _WIN32
+    unsigned char buffer[64];
+    while (read(control->wake_fds[0], buffer, sizeof(buffer)) > 0) {
+    }
+#else
+    (void)control;
+#endif
+}
+
+/* The caller holds lock. Self-rearm/disable must not wait for its own callback. */
+static void hal_alarm_wait_callback(hal_alarm_control *control) {
+    while (control->callback_active &&
+           !pthread_equal(pthread_self(), control->callback_tid)) {
+        pthread_cond_wait(&control->callback_done, &control->lock);
+    }
+}
+
+static void hal_alarm_disarm(cyg_alarm *alarm) {
+#ifdef _WIN32
+    if (alarm->htimer) CancelWaitableTimer(alarm->htimer);
+#else
+    struct itimerspec its;
+    memset(&its, 0, sizeof(its));
+    if (alarm->tfd >= 0) timerfd_settime(alarm->tfd, 0, &its, NULL);
+#endif
+}
+
+static void hal_alarm_drain_timer(cyg_alarm *alarm) {
+#ifndef _WIN32
+    uint64_t expirations;
+    if (alarm->tfd >= 0) {
+        while (read(alarm->tfd, &expirations, sizeof(expirations)) ==
+               (ssize_t)sizeof(expirations)) {
         }
     }
 #else
-    /* Linux: timerfd approach */
-    uint64_t expirations;
+    (void)alarm;
+#endif
+}
 
-    while (alarm->active) {
-        ssize_t s = read(alarm->tfd, &expirations, sizeof(expirations));
-        if (s != sizeof(uint64_t)) {
-            if (errno == EINTR) continue;
+#ifndef _WIN32
+static void hal_alarm_ticks_to_timespec(cyg_tick_count_t ticks, struct timespec *ts) {
+    ts->tv_sec = (time_t)(ticks / 100);
+    ts->tv_nsec = (long)((ticks % 100) * 10000000ULL);
+}
+#endif
+
+static int hal_alarm_arm(cyg_alarm *alarm, cyg_tick_count_t trigger, cyg_tick_count_t interval) {
+    cyg_tick_count_t now = cyg_current_time();
+
+#ifdef _WIN32
+    cyg_tick_count_t delay = trigger > now ? trigger - now : 0;
+    LARGE_INTEGER due;
+    LONG period = 0;
+
+    /* Waitable timers use UTC for absolute due times; use a relative delay. */
+    if (delay > (cyg_tick_count_t)(LLONG_MAX / 100000ULL)) {
+        due.QuadPart = -LLONG_MAX;
+    } else {
+        due.QuadPart = -(LONGLONG)(delay * 100000ULL);
+        if (due.QuadPart == 0) due.QuadPart = -1;
+    }
+    if (interval > 0) {
+        if (interval > (cyg_tick_count_t)LONG_MAX / 10)
+            period = LONG_MAX;
+        else
+            period = (LONG)(interval * 10);
+    }
+    return SetWaitableTimer(alarm->htimer, &due, period, NULL, NULL, FALSE) != 0;
+#else
+    struct itimerspec its;
+    memset(&its, 0, sizeof(its));
+    if (interval > 0) hal_alarm_ticks_to_timespec(interval, &its.it_interval);
+
+    if (trigger > now) {
+        hal_alarm_ticks_to_timespec(trigger, &its.it_value);
+        return timerfd_settime(alarm->tfd, TFD_TIMER_ABSTIME, &its, NULL) == 0;
+    }
+
+    /* A zero it_value disarms timerfd, so expired triggers fire immediately. */
+    its.it_value.tv_nsec = 1;
+    return timerfd_settime(alarm->tfd, 0, &its, NULL) == 0;
+#endif
+}
+
+/* One watcher stays alive for each created alarm; reinitialization only rearms it. */
+static void *hal_alarm_watcher(void *arg) {
+    hal_alarm_control *control = (hal_alarm_control *)arg;
+    cyg_alarm *alarm = control->alarm;
+    unsigned long generation;
+#ifdef _WIN32
+    DWORD result;
+    HANDLE handles[2];
+#else
+    struct pollfd fds[2];
+    int ready;
+    uint64_t expirations;
+    ssize_t s;
+
+    fds[0].fd = control->wake_fds[0];
+    fds[0].events = POLLIN;
+    fds[1].fd = alarm->tfd;
+    fds[1].events = POLLIN;
+#endif
+
+    for (;;) {
+        pthread_mutex_lock(&control->lock);
+        if (control->shutdown) {
+            pthread_mutex_unlock(&control->lock);
             break;
         }
-        if (alarm->handler && alarm->active) {
-            alarm->handler(alarm->handle, alarm->data);
+        generation = control->generation;
+        pthread_mutex_unlock(&control->lock);
+
+#ifdef _WIN32
+        handles[0] = control->wake_event;
+        handles[1] = alarm->htimer;
+        result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+        if (result == WAIT_OBJECT_0) {
+            hal_alarm_clear_wake(control);
+            continue;
         }
-    }
+        if (result != WAIT_OBJECT_0 + 1) {
+            if (result == WAIT_FAILED) Sleep(1);
+            continue;
+        }
+#else
+        ready = poll(fds, 2, -1);
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            usleep(1000);
+            continue;
+        }
+        if (fds[0].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
+            hal_alarm_clear_wake(control);
+            continue;
+        }
+        if (!(fds[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) continue;
 #endif
+
+        pthread_mutex_lock(&control->lock);
+        if (generation != control->generation || !alarm->active) {
+            pthread_mutex_unlock(&control->lock);
+            continue;
+        }
+#ifndef _WIN32
+        s = read(alarm->tfd, &expirations, sizeof(expirations));
+        if (s != (ssize_t)sizeof(expirations)) {
+            pthread_mutex_unlock(&control->lock);
+            continue;
+        }
+#endif
+        if (control->interval == 0) {
+            alarm->active = 0;
+            hal_alarm_disarm(alarm);
+            hal_alarm_drain_timer(alarm);
+        }
+        if (alarm->handler) {
+            control->callback_tid = pthread_self();
+            control->callback_active = 1;
+            pthread_mutex_unlock(&control->lock);
+            alarm->handler(alarm->handle, alarm->data);
+            pthread_mutex_lock(&control->lock);
+            control->callback_active = 0;
+            pthread_cond_broadcast(&control->callback_done);
+        }
+        pthread_mutex_unlock(&control->lock);
+    }
     return NULL;
 }
 
@@ -381,7 +557,14 @@ void cyg_alarm_create(
     cyg_handle_t   *handle,
     cyg_alarm      *alarm_obj
 ) {
+    int idx;
+    hal_alarm_control *control;
     (void)counter;
+
+    if (hal_alarm_count >= HAL_MAX_ALARMS) {
+        fprintf(stderr, "hal_linux: FATAL: too many alarms\n");
+        abort();
+    }
 
     alarm_obj->handler = alarm_fn;
     alarm_obj->data = data;
@@ -392,7 +575,6 @@ void cyg_alarm_create(
     alarm_obj->htimer = CreateWaitableTimerExW(NULL, NULL,
         CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     if (!alarm_obj->htimer) {
-        /* Fall back to standard waitable timer */
         alarm_obj->htimer = CreateWaitableTimerW(NULL, FALSE, NULL);
     }
     if (!alarm_obj->htimer) {
@@ -400,91 +582,172 @@ void cyg_alarm_create(
         return;
     }
 #else
-    alarm_obj->tfd = timerfd_create(CLOCK_MONOTONIC, 0);
+    alarm_obj->tfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK);
     if (alarm_obj->tfd < 0) {
         fprintf(stderr, "hal_linux: WARNING: timerfd_create failed\n");
         return;
     }
 #endif
 
-    int idx = hal_alarm_count++;
-    if (idx >= HAL_MAX_ALARMS) {
-        fprintf(stderr, "hal_linux: FATAL: too many alarms\n");
-        abort();
+    idx = hal_alarm_count;
+    control = &hal_alarm_controls[idx];
+    memset(control, 0, sizeof(*control));
+    control->alarm = alarm_obj;
+#ifndef _WIN32
+    control->wake_fds[0] = -1;
+    control->wake_fds[1] = -1;
+#endif
+    if (pthread_mutex_init(&control->lock, NULL) != 0) {
+        fprintf(stderr, "hal_linux: WARNING: alarm mutex init failed\n");
+        return;
     }
+    if (pthread_cond_init(&control->callback_done, NULL) != 0) {
+        fprintf(stderr, "hal_linux: WARNING: alarm condition init failed\n");
+        pthread_mutex_destroy(&control->lock);
+        return;
+    }
+
+#ifdef _WIN32
+    control->wake_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!control->wake_event) {
+        fprintf(stderr, "hal_linux: WARNING: CreateEvent failed\n");
+        CloseHandle(alarm_obj->htimer);
+        pthread_cond_destroy(&control->callback_done);
+        pthread_mutex_destroy(&control->lock);
+        return;
+    }
+#else
+    if (pipe(control->wake_fds) != 0) {
+        fprintf(stderr, "hal_linux: WARNING: alarm wake pipe failed\n");
+        close(alarm_obj->tfd);
+        pthread_cond_destroy(&control->callback_done);
+        pthread_mutex_destroy(&control->lock);
+        return;
+    }
+    fcntl(control->wake_fds[0], F_SETFL,
+          fcntl(control->wake_fds[0], F_GETFL, 0) | O_NONBLOCK);
+    fcntl(control->wake_fds[1], F_SETFL,
+          fcntl(control->wake_fds[1], F_GETFL, 0) | O_NONBLOCK);
+#endif
+
     hal_alarm_registry[idx] = alarm_obj;
     alarm_obj->handle = (cyg_handle_t)idx;
     *handle = (cyg_handle_t)idx;
+    hal_alarm_count++;
 }
 
 void cyg_alarm_initialize(cyg_handle_t handle, cyg_tick_count_t trigger, cyg_tick_count_t interval) {
+    cyg_alarm *alarm;
+    hal_alarm_control *control;
+
     if (handle >= (cyg_handle_t)hal_alarm_count) return;
-    cyg_alarm *alarm = hal_alarm_registry[handle];
+    alarm = hal_alarm_registry[handle];
     if (!alarm) return;
+    control = &hal_alarm_controls[handle];
 
-    /* eCos ticks are ~10ms. Convert to nanoseconds/milliseconds. */
-    cyg_tick_count_t trigger_ms = trigger * 10;
-    cyg_tick_count_t interval_ms = interval * 10;
+    pthread_mutex_lock(&control->lock);
+    hal_alarm_wait_callback(control);
+    control->generation++;
+    control->interval = interval;
+    alarm->active = 1;
+    hal_alarm_disarm(alarm);
+    hal_alarm_drain_timer(alarm);
 
-#ifdef _WIN32
-    if (!alarm->htimer) return;
-
-    /* Use interval for both first fire and repeat (matching Linux behavior) */
-    LARGE_INTEGER due;
-    cyg_tick_count_t delay_ms = (interval > 0) ? interval_ms : trigger_ms;
-
-    /* Negative value = relative time in 100ns units */
-    due.QuadPart = -(LONGLONG)(delay_ms * 10000);
-
-    LONG period_ms = 0;
-    if (interval > 0) {
-        period_ms = (LONG)interval_ms;
+    if (!hal_alarm_arm(alarm, trigger, interval)) {
+        alarm->active = 0;
+        control->generation++;
+        fprintf(stderr, "hal_linux: WARNING: could not arm alarm\n");
+    } else if (!control->watcher_started) {
+        if (pthread_create(&alarm->watcher_tid, NULL, hal_alarm_watcher, control) != 0) {
+            alarm->active = 0;
+            control->generation++;
+            hal_alarm_disarm(alarm);
+            fprintf(stderr, "hal_linux: WARNING: alarm watcher create failed\n");
+        } else {
+            control->watcher_started = 1;
+        }
     }
-
-    SetWaitableTimer(alarm->htimer, &due, period_ms, NULL, NULL, FALSE);
-#else
-    if (alarm->tfd < 0) return;
-
-    struct itimerspec its;
-    memset(&its, 0, sizeof(its));
-
-    if (interval > 0) {
-        its.it_interval.tv_sec = interval_ms / 1000;
-        its.it_interval.tv_nsec = (interval_ms % 1000) * 1000000;
-    }
-
-    /* First fire: if trigger is just current_time+N, use N as delay */
-    if (trigger > 0) {
-        /* Use the interval as the first delay if interval is set, else use trigger */
-        cyg_tick_count_t delay_ms = (interval > 0) ? interval_ms : trigger_ms;
-        its.it_value.tv_sec = delay_ms / 1000;
-        its.it_value.tv_nsec = (delay_ms % 1000) * 1000000;
-    }
-
-    timerfd_settime(alarm->tfd, 0, &its, NULL);
-#endif
-
-    if (!alarm->active) {
-        alarm->active = 1;
-        pthread_create(&alarm->watcher_tid, NULL, hal_alarm_watcher, alarm);
-    }
+    hal_alarm_signal_wake(control);
+    pthread_mutex_unlock(&control->lock);
 }
 
 void cyg_alarm_disable(cyg_handle_t handle) {
+    cyg_alarm *alarm;
+    hal_alarm_control *control;
+
     if (handle >= (cyg_handle_t)hal_alarm_count) return;
-    cyg_alarm *alarm = hal_alarm_registry[handle];
+    alarm = hal_alarm_registry[handle];
     if (!alarm) return;
+    control = &hal_alarm_controls[handle];
+
+    pthread_mutex_lock(&control->lock);
+    hal_alarm_wait_callback(control);
     alarm->active = 0;
-#ifdef _WIN32
-    if (alarm->htimer) {
-        CancelWaitableTimer(alarm->htimer);
+    control->generation++;
+    hal_alarm_disarm(alarm);
+    hal_alarm_drain_timer(alarm);
+    hal_alarm_signal_wake(control);
+    pthread_mutex_unlock(&control->lock);
+}
+
+void hal_alarm_shutdown(void) {
+    int i;
+
+    for (i = 0; i < hal_alarm_count; i++) {
+        cyg_alarm *alarm = hal_alarm_registry[i];
+        hal_alarm_control *control = &hal_alarm_controls[i];
+        if (!alarm) continue;
+
+        pthread_mutex_lock(&control->lock);
+        hal_alarm_wait_callback(control);
+        control->shutdown = 1;
+        alarm->active = 0;
+        control->generation++;
+        hal_alarm_disarm(alarm);
+        hal_alarm_drain_timer(alarm);
+        hal_alarm_signal_wake(control);
+        pthread_mutex_unlock(&control->lock);
     }
+
+    for (i = 0; i < hal_alarm_count; i++) {
+        cyg_alarm *alarm = hal_alarm_registry[i];
+        hal_alarm_control *control = &hal_alarm_controls[i];
+        if (!alarm) continue;
+        if (control->watcher_started &&
+            !pthread_equal(pthread_self(), alarm->watcher_tid))
+            pthread_join(alarm->watcher_tid, NULL);
+        control->watcher_started = 0;
+
+        pthread_mutex_lock(&control->lock);
+#ifdef _WIN32
+        if (alarm->htimer) {
+            CloseHandle(alarm->htimer);
+            alarm->htimer = NULL;
+        }
+        if (control->wake_event) {
+            CloseHandle(control->wake_event);
+            control->wake_event = NULL;
+        }
 #else
-    struct itimerspec its;
-    memset(&its, 0, sizeof(its));
-    if (alarm->tfd >= 0)
-        timerfd_settime(alarm->tfd, 0, &its, NULL);
+        if (alarm->tfd >= 0) {
+            close(alarm->tfd);
+            alarm->tfd = -1;
+        }
+        if (control->wake_fds[0] >= 0) {
+            close(control->wake_fds[0]);
+            control->wake_fds[0] = -1;
+        }
+        if (control->wake_fds[1] >= 0) {
+            close(control->wake_fds[1]);
+            control->wake_fds[1] = -1;
+        }
 #endif
+        pthread_mutex_unlock(&control->lock);
+        pthread_cond_destroy(&control->callback_done);
+        pthread_mutex_destroy(&control->lock);
+        hal_alarm_registry[i] = NULL;
+    }
+    hal_alarm_count = 0;
 }
 
 /* ============================================================ */

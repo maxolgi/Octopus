@@ -334,6 +334,9 @@ void cyg_alarm_create(
 void cyg_alarm_initialize(cyg_handle_t handle, cyg_tick_count_t trigger, cyg_tick_count_t interval);
 void cyg_alarm_disable(cyg_handle_t handle);
 
+/* Stop and join all alarm watcher threads and release their descriptors. */
+void hal_alarm_shutdown(void);
+
 /* Counter/clock functions */
 cyg_handle_t cyg_real_time_clock(void);
 void cyg_clock_to_counter(cyg_handle_t clock, cyg_handle_t *counter);
