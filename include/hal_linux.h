@@ -82,8 +82,9 @@ typedef void* hal_fd_t;
 /* eCos type definitions                                        */
 /* ============================================================ */
 
-typedef unsigned int    cyg_handle_t;
-typedef unsigned int    cyg_addrword_t;
+/* Handles and callback data may contain pointers on 64-bit hosts. */
+typedef uintptr_t       cyg_handle_t;
+typedef uintptr_t       cyg_addrword_t;
 typedef int             cyg_vector_t;
 typedef unsigned long long cyg_tick_count_t;
 typedef unsigned int    cyg_ucount;
