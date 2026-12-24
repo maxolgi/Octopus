@@ -345,6 +345,11 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
         fprintf(stderr, "engine: already started (one start per process)\n");
         return -1;
     }
+
+    /* Initialize the scheduler mutex before any worker can contend for it. */
+    cyg_scheduler_lock();
+    cyg_scheduler_unlock();
+
     if (!opts) {
         def.osc_udp_port = 8000;
         def.out_a = -1;

@@ -134,7 +134,7 @@ void cyg_thread_create(
     thread_obj->entry = entry;
     thread_obj->data = data;
     thread_obj->priority = (int)priority;
-    thread_obj->started = 1;
+    thread_obj->started = 0;
     strncpy(thread_obj->name, name ? name : "unnamed", sizeof(thread_obj->name) - 1);
     thread_obj->name[sizeof(thread_obj->name) - 1] = '\0';
 
@@ -150,10 +150,16 @@ static hal_thread_arg_t *hal_pending_args[HAL_MAX_THREADS];
 
 void cyg_thread_resume(cyg_handle_t handle) {
     cyg_thread *thread_obj = (cyg_thread *)(unsigned long long)handle;
-    if (!thread_obj->started) return;
+    hal_thread_arg_t *targ;
+    if (thread_obj->started) return;
+    thread_obj->started = 1;
 
     /* Allocate the trampoline arg */
-    hal_thread_arg_t *targ = (hal_thread_arg_t *)malloc(sizeof(hal_thread_arg_t));
+    targ = (hal_thread_arg_t *)malloc(sizeof(hal_thread_arg_t));
+    if (!targ) {
+        fprintf(stderr, "hal_linux: FATAL: cannot allocate thread argument\n");
+        abort();
+    }
     targ->entry = thread_obj->entry;
     targ->data = thread_obj->data;
 
@@ -784,23 +790,26 @@ void cyg_interrupt_mask(cyg_vector_t vector) {
     (void)vector;
 }
 
-/* Interrupt enable/disable — use a global counter.
- * In eCos, cyg_interrupt_disable() returns a saved state that is passed to
- * cyg_interrupt_enable(). Some code uses the pattern:
- *   old = cyg_interrupt_disable(); ...; cyg_interrupt_enable(old);
- * But the firmware code (OS_infrastructure.h, flash-block.c) uses the void
- * pattern: cyg_interrupt_disable(); ...; cyg_interrupt_enable();
- * So we support the void form.
- */
-static volatile int hal_intr_disable_count = 0;
+/* Nest interrupt-disable critical sections in the scheduler mutex.
+ * The firmware uses the void form; startup enable is a no-op. */
+#ifdef _WIN32
+#define HAL_THREAD_LOCAL __declspec(thread)
+#else
+#define HAL_THREAD_LOCAL __thread
+#endif
+static HAL_THREAD_LOCAL int hal_intr_disable_count = 0;
 
 void cyg_interrupt_enable(void) {
-    if (hal_intr_disable_count > 0)
+    if (hal_intr_disable_count > 0) {
         hal_intr_disable_count--;
+        if (hal_intr_disable_count == 0)
+            cyg_scheduler_unlock();
+    }
 }
 
 void cyg_interrupt_disable(void) {
-    hal_intr_disable_count++;
+    if (hal_intr_disable_count++ == 0)
+        cyg_scheduler_lock();
 }
 
 void cyg_interrupt_acknowledge(cyg_vector_t vector) {
