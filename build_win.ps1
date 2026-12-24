@@ -40,7 +40,7 @@ if (-not (Test-Path "build")) {
 # Clean
 if ($Clean) {
     Write-Host "Cleaning..." -ForegroundColor Yellow
-    Remove-Item -Path "src\*.o","build\octopus.exe","build\liboctopus.a" -ErrorAction SilentlyContinue
+    Remove-Item -Path "src\*.o","src\*.d","build\octopus.exe","build\liboctopus.a" -ErrorAction SilentlyContinue
 }
 
 # Compiler flags — mirror the Makefile
@@ -71,6 +71,23 @@ $CFlags = @(
 
 if ($Verbose) { $CFlags += "-v" }
 
+$ObjectSuffix = ""
+if ($env:NEMO -eq "1") {
+    $ObjectSuffix = ".nemo"
+    $CFlags += @(
+        "-DNEMO",
+        "-I", "firmware/NEMO_OS",
+        "-I", "firmware/NEMO_OS/_NEMO_global",
+        "-I", "firmware/NEMO_OS/_NEMO_objects",
+        "-I", "firmware/NEMO_OS/_NEMO_Player",
+        "-I", "firmware/NEMO_OS/_NEMO_Viewer",
+        "-I", "firmware/NEMO_OS/_NEMO_exe_keys",
+        "-I", "firmware/NEMO_OS/_NEMO_exe_rots",
+        "-I", "firmware/NEMO_OS/_NEMO_init",
+        "-I", "firmware/NEMO_OS/_NEMO_interrupts"
+    )
+}
+
 # Engine core sources — engine.c is the single TU that includes the firmware.
 # engine_main.c is only linked into the standalone binary, NOT the static lib
 # (the Rust GUI/CLI hosts provide their own main).
@@ -93,7 +110,7 @@ function Compile-Sources($Sources) {
     $ErrorCount = 0
 
     foreach ($src in $Sources) {
-        $obj = $src -replace '\.c$', '.o'
+        $obj = $src -replace '\.c$', "${ObjectSuffix}.o"
         $Objects += $obj
 
         $ccArgs = @("-c") + $CFlags + @("-o", $obj, $src)
@@ -124,6 +141,7 @@ if ($Lib) {
         Write-Host "Build failed" -ForegroundColor Red
         exit 1
     }
+    Remove-Item -Path "build\liboctopus.a" -ErrorAction SilentlyContinue
     & ar rcs build\liboctopus.a $Objects
     if ($LASTEXITCODE -ne 0) {
         Write-Host "ar failed" -ForegroundColor Red

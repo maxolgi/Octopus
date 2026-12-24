@@ -146,6 +146,9 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
+For the Nemo variant on Windows, set `$env:NEMO = "1"` before running the
+same build commands. `build_win.ps1` then uses Nemo objects and include paths.
+
 The HTML control surfaces (`web_gui.html`, `/modern` → `web_gui_modern.html`,
 and `/nemo` → `web_gui_nemo.html`) are embedded by the Rust hosts at compile
 time, so changes require a rebuild; `web_gui.py` reads them from disk.
