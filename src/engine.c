@@ -512,6 +512,7 @@ void oct_engine_stop(void) {
     midi_cleanup();
 #else
     pthread_join(sequencer_pthread, NULL);
+    midi_cleanup();
 #endif
     hal_alarm_shutdown();
     fprintf(stderr, "engine: stopped\n");
