@@ -67,6 +67,7 @@ $(VARIANT_STAMP):
 
 build/liboctopus.a: $(ENGINE_OBJS) $(VARIANT_STAMP)
 	@mkdir -p build
+	rm -f $@
 	$(AR) rcs $@ $(ENGINE_OBJS)
 
 build/octopus: $(ENGINE_MAIN_OBJ) build/liboctopus.a
