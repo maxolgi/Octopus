@@ -297,10 +297,10 @@ void SurfaceWidget::buildTables() {
 	}
 
 	// Side bow (chords): tight arc concentric with the circle, outside the
-	// outer ring. Starts below-left of STP and sweeps so that C6 sits
-	// vertically below MIN (ring slot 11, x 970): end angle 139.07°.
+	// outer ring — starts lower under STP, sweeps up to the TPO key's
+	// radial line (slot 10, 112.5°)
 	for (int i = 0; i < 8; i++) {
-		float a = (206.57f - i * (67.5f / 7.f)) * M_PI / 180.f;
+		float a = (180.f - i * (67.5f / 7.f)) * M_PI / 180.f;
 		math::Vec c(CIRCLE_CX + R_ARC * std::sin(a), CIRCLE_CY - R_ARC * std::cos(a));
 		KeyButton b;
 		b.key = CHORDS[i].key;
