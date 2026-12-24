@@ -6,9 +6,10 @@ plus CV/Gate outputs derived from the engine's MIDI stream.
 
 The plugin hosts the C engine in-process: each Octopus module owns an
 engine instance, a `dlopen`'d copy of the engine DSO
-(`engines/engineN.so`, linked from `build/liboctopus.a`). Distinct paths
-give distinct handles, so every instance has its own copy of the
-firmware's globals — up to 4 fully independent sequencers per Rack
+(`engines/engineN.so`, linked from `build/liboctopus.a`). Each acquisition
+loads a newly copied DSO inode with ordinary `dlopen`; no alternate loader
+namespace or DSO unloading is used. This gives every instance its own copy
+of the firmware's globals — up to 4 fully independent sequencers per Rack
 process. The hosted engine API is called through a dlsym'd table:
 OSC input via `oct_send_osc()`, MIR frames via the frame callback, note
 events via the MIDI tap (`oct_set_midi_callback`).
@@ -39,12 +40,11 @@ To build against another SDK copy: `make RACK_DIR=/path/to/Rack-SDK`.
 ## Module
 
 One **Octopus** module = the whole instrument (56 HP panel). **Up to 4
-independent instances per patch** — each module gets its own engine
-(copy of the engine DSO with its own globals, threads and state file),
-so several Octopuses play separate patterns side by side. A 5th module
-shows *no free engine slot* on the panel and stays silent: engine slots
-are never freed (the engine is one-shot per instance), restart Rack to
-reset them.
+active independent instances per patch** — each module gets its own engine
+with independent globals, threads and state, so several Octopuses play
+separate patterns side by side. Deleting a module stops its engine and
+releases the slot; adding another module loads a fresh DSO copy. A 5th
+active module shows *no free engine slot* until one is deleted.
 
 - **Panel** — the control surface as on the web GUI: per-track rows
   (MIX rotary, attribute button, 16 step pads, mutator button, attribute
@@ -92,5 +92,6 @@ reset them.
 - OSC UDP port **8000** listens only for the first instance (slot 1):
   external control surfaces and `tests/test_osc.py` drive instance 1.
   Later slots have no UDP listener.
-- **The engine never stops on module delete** (stop is final — the slot
-  stays occupied); restart Rack for fresh engines.
+- **Module deletion stops the engine and releases its slot**. Each new
+  engine uses a fresh DSO inode; retired DSOs remain mapped for the
+  process lifetime. Temporary DSO copies are unlinked after `dlopen`.

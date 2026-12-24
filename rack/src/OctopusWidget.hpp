@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include "rack.hpp"
 
 namespace octopus {
@@ -25,7 +26,7 @@ struct EngineInstance;
 // engine publishes a new MIR frame so LEDs animate.
 struct MirFramebuffer : widget::FramebufferWidget {
 	uint64_t drawn_ = 0;
-	EngineInstance* engine_ = NULL;
+	std::shared_ptr<EngineInstance> engine_;
 	void step() override;
 };
 
@@ -33,9 +34,9 @@ struct MirFramebuffer : widget::FramebufferWidget {
 // mix strip, circle, rotaries. One widget that draws everything from the
 // MIR snapshot and hit-tests mouse events against the same tables.
 struct SurfaceWidget : widget::OpaqueWidget {
-	// NULL when no free engine slot: the surface still draws (LEDs off)
+	// Empty when no free engine slot: the surface still draws (LEDs off)
 	// and input is ignored.
-	EngineInstance* engine_ = NULL;
+	std::shared_ptr<EngineInstance> engine_;
 
 	struct KeyButton {
 		int key;               // OSC key index
@@ -76,7 +77,7 @@ struct SurfaceWidget : widget::OpaqueWidget {
 	float scrollAccum_ = 0.f;
 	int scrollRotary_ = -1;
 
-	SurfaceWidget(EngineInstance* engine);
+	SurfaceWidget(std::shared_ptr<EngineInstance> engine);
 
 	void step() override;
 	void draw(const DrawArgs& args) override;

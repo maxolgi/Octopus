@@ -24,6 +24,22 @@ OctopusModule::OctopusModule() {
 	engineInst = acquireEngine();
 }
 
+OctopusModule::~OctopusModule() {
+	if (engineInst) {
+		releaseEngine(engineInst);
+		engineInst.reset();
+	}
+}
+
+void OctopusModule::onRemove(const RemoveEvent& e) {
+	(void)e;
+	if (engineInst) {
+		engineInst->saveState();
+		releaseEngine(engineInst);
+		engineInst.reset();
+	}
+}
+
 // Saving the Rack patch (or Rack's autosave on clean exit) persists the
 // engine state, so sequences survive without the panel button.
 void OctopusModule::onSave(const SaveEvent& e) {
@@ -98,7 +114,7 @@ OctopusModuleWidget::OctopusModuleWidget(OctopusModule* module) {
 	box.size = math::Vec(PANEL_W, PANEL_H);
 
 	// Panel: framebuffer wrapper (MIR-driven redraws) + custom surface.
-	EngineInstance* engine = module ? module->engineInst : NULL;
+	std::shared_ptr<EngineInstance> engine = module ? module->engineInst : std::shared_ptr<EngineInstance>();
 	auto* fb = new MirFramebuffer();
 	fb->engine_ = engine;
 	fb->box.pos = math::Vec(0, 0);
@@ -130,11 +146,11 @@ void OctopusModuleWidget::appendContextMenu(ui::Menu* menu) {
 	OctopusModule* m = dynamic_cast<OctopusModule*>(module);
 	if (!m)
 		return;
-	EngineInstance* e = m->engineInst;
+	std::shared_ptr<EngineInstance> e = m->engineInst;
 
 	menu->addChild(createMenuLabel("Octopus engine"));
 	if (!e) {
-		menu->addChild(createMenuLabel("No free engine slot — restart Rack"));
+		menu->addChild(createMenuLabel("No free engine slot"));
 		return;
 	}
 	menu->addChild(createMenuLabel("State: " + e->statePath()));

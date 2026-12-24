@@ -21,9 +21,8 @@ struct OctopusModule : engine::Module {
 		NUM_INPUTS
 	};
 
-	// This module's engine instance — every instance is a full
-	// independent sequencer. NULL when no free slot remains.
-	EngineInstance* engineInst = NULL;
+	// Shared with the widget so teardown cannot leave a dangling pointer.
+	std::shared_ptr<EngineInstance> engineInst;
 
 	float pitch_[NUM_TRACKS] = {};
 	float gate_[NUM_TRACKS] = {};
@@ -33,9 +32,12 @@ struct OctopusModule : engine::Module {
 	dsp::SchmittTrigger clockInput_;
 
 	OctopusModule();
+	~OctopusModule() override;
 
 	void process(const ProcessArgs& args) override;
 	void applyNote(int track, uint8_t note, uint8_t vel);
+
+	void onRemove(const RemoveEvent& e) override;
 
 	// Rack patch save (and clean-exit autosave) → engine state save
 	void onSave(const SaveEvent& e) override;

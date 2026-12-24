@@ -320,7 +320,7 @@ void SurfaceWidget::buildTables() {
 	rotaries_.push_back({0, "TPO", math::Vec(TPO_X, TPO_Y)});
 }
 
-SurfaceWidget::SurfaceWidget(EngineInstance* engine)
+SurfaceWidget::SurfaceWidget(std::shared_ptr<EngineInstance> engine)
     : engine_(engine) {
 	std::memset(mir_, 0, sizeof(mir_));
 	buildTables();
@@ -547,10 +547,9 @@ void SurfaceWidget::drawBackground(NVGcontext* vg) {
 
 	drawText(vg, 10, 20, 18, "OCTOPUS", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
-	// All engine slots taken: outputs are dead until Rack restarts
-	// (slots are never freed — the engine is one-shot per instance).
+	// All engine slots taken: outputs are dead until a module is deleted.
 	if (!engine_) {
-		drawText(vg, PANEL_W - 10, 22, 9, "no free engine slot — restart Rack", PANEL_FG, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+		drawText(vg, PANEL_W - 10, 22, 9, "no free engine slot", PANEL_FG, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
 	}
 }
 

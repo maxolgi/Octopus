@@ -1,10 +1,13 @@
 #include "OctopusEngine.hpp"
 #include "plugin.hpp"
 #include <dlfcn.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include <rack.hpp>
 
@@ -12,20 +15,32 @@
 namespace octopus {
 
 // Slot registry — also drives the per-slot callback trampolines below.
-static EngineInstance* g_slots[MAX_ENGINE_SLOTS] = {};
+static std::mutex g_slotsMutex;
+static std::shared_ptr<EngineInstance> g_slots[MAX_ENGINE_SLOTS];
 
 // The engine callbacks take no user data, so each slot gets its own
-// trampoline that dispatches through the registry.
+// trampoline that dispatches through the registry. Holding a reference
+// keeps the wrapper alive until an in-flight callback returns.
 template <int Slot>
 static void frameTramp(const unsigned char* buf, int len) {
-	if (g_slots[Slot - 1])
-		g_slots[Slot - 1]->onFrame(buf, len);
+	std::shared_ptr<EngineInstance> instance;
+	{
+		std::lock_guard<std::mutex> lock(g_slotsMutex);
+		instance = g_slots[Slot - 1];
+	}
+	if (instance)
+		instance->onFrame(buf, len);
 }
 
 template <int Slot>
 static void midiTramp(int type, int val0, int val1, int val2) {
-	if (g_slots[Slot - 1])
-		g_slots[Slot - 1]->onMidi(type, val0, val1, val2);
+	std::shared_ptr<EngineInstance> instance;
+	{
+		std::lock_guard<std::mutex> lock(g_slotsMutex);
+		instance = g_slots[Slot - 1];
+	}
+	if (instance)
+		instance->onMidi(type, val0, val1, val2);
 }
 
 static const oct_frame_cb_t FRAME_TRAMPS[MAX_ENGINE_SLOTS] = {
@@ -35,23 +50,76 @@ static const oct_midi_cb_t MIDI_TRAMPS[MAX_ENGINE_SLOTS] = {
 	&midiTramp<1>, &midiTramp<2>, &midiTramp<3>, &midiTramp<4>,
 };
 
-EngineInstance* acquireEngine() {
+// dlopen() can reuse a handle for another path naming the same inode.
+// mkstemp() gives every acquisition a distinct inode and avoids collisions
+// after plugin reloads.
+static bool copyEngineDso(int slot, std::string* path) {
+	std::string source = pluginInstance->path + "/engines/engine" +
+		std::to_string(slot) + ".so";
+	std::string dir = rack::asset::userDir + "/octopus_engines";
+	if (!rack::system::isDirectory(dir)) {
+		rack::system::createDirectories(dir);
+		if (!rack::system::isDirectory(dir))
+			return false;
+	}
+
+	std::string pattern = dir + "/engine" + std::to_string(slot) + "-XXXXXX";
+	std::vector<char> name(pattern.begin(), pattern.end());
+	name.push_back('\0');
+	int fd = mkstemp(name.data());
+	if (fd < 0)
+		return false;
+	close(fd);
+	*path = name.data();
+	if (!rack::system::copy(source, *path)) {
+		unlink(path->c_str());
+		return false;
+	}
+	return true;
+}
+
+std::shared_ptr<EngineInstance> acquireEngine() {
 	for (int slot = 1; slot <= MAX_ENGINE_SLOTS; slot++) {
-		if (g_slots[slot - 1])
-			continue;
-		EngineInstance* e = new EngineInstance();
+		std::shared_ptr<EngineInstance> e(new EngineInstance());
+		{
+			std::lock_guard<std::mutex> lock(g_slotsMutex);
+			if (g_slots[slot - 1])
+				continue;
+			// Reserve the slot before starting so another module cannot take it.
+			g_slots[slot - 1] = e;
+		}
 		if (e->start(slot))
 			return e;
-		delete e;  // start() failed; try the next slot
+		{
+			std::lock_guard<std::mutex> lock(g_slotsMutex);
+			if (g_slots[slot - 1] == e)
+				g_slots[slot - 1].reset();
+		}
 	}
-	return NULL;
+	return std::shared_ptr<EngineInstance>();
+}
+
+void releaseEngine(std::shared_ptr<EngineInstance> instance) {
+	if (!instance) return;
+	// Keep the slot reserved until all engine threads have stopped.
+	instance->shutdown();
+	int slot = instance->slot();
+	std::lock_guard<std::mutex> lock(g_slotsMutex);
+	if (slot >= 1 && slot <= MAX_ENGINE_SLOTS && g_slots[slot - 1] == instance)
+		g_slots[slot - 1].reset();
 }
 
 void shutdownAllEngines() {
-	for (int i = 0; i < MAX_ENGINE_SLOTS; i++) {
-		if (g_slots[i])
-			g_slots[i]->shutdown();
+	std::vector<std::shared_ptr<EngineInstance>> instances;
+	{
+		std::lock_guard<std::mutex> lock(g_slotsMutex);
+		for (int i = 0; i < MAX_ENGINE_SLOTS; i++) {
+			if (g_slots[i])
+				instances.push_back(g_slots[i]);
+		}
 	}
+	for (auto& instance : instances)
+		releaseEngine(instance);
 }
 
 // *(void**)&fn = dlsym(...) is the POSIX-blessed idiom for function
@@ -80,19 +148,26 @@ bool EngineInstance::loadApi() {
 }
 
 bool EngineInstance::start(int slot) {
+	std::lock_guard<std::mutex> lock(shutdownMutex_);
+	if (shutDown_)
+		return false;
 	slot_ = slot;
 
-	std::string path = pluginInstance->path + "/engines/engine" + std::to_string(slot) + ".so";
+	std::string path;
+	if (!copyEngineDso(slot, &path)) {
+		fprintf(stderr, "octopus: cannot create a per-instance engine DSO\n");
+		return false;
+	}
 	dlh_ = dlopen(path.c_str(), RTLD_LOCAL | RTLD_NOW);
+	// The loaded object remains mapped after unlink; no DSO copy accumulates
+	// on disk when modules are recreated.
+	unlink(path.c_str());
 	if (!dlh_) {
 		fprintf(stderr, "octopus: dlopen %s: %s\n", path.c_str(), dlerror());
 		return false;
 	}
-	if (!loadApi()) {
-		dlclose(dlh_);
-		dlh_ = NULL;
+	if (!loadApi())
 		return false;
-	}
 
 	// State file: slot 1 keeps the historical path; later slots get
 	// their own so several instances stay independent.
@@ -112,15 +187,12 @@ bool EngineInstance::start(int slot) {
 	opts.midi_in = -1;
 	opts.state_file = statePath_.c_str();
 
-	g_slots[slot - 1] = this;
 	api_.set_frame_callback(FRAME_TRAMPS[slot - 1]);
 	api_.set_midi_callback(MIDI_TRAMPS[slot - 1]);
 
 	if (api_.engine_start(&opts) != 0) {
 		fprintf(stderr, "octopus: engine slot %d failed to start\n", slot);
-		g_slots[slot - 1] = NULL;
-		dlclose(dlh_);
-		dlh_ = NULL;
+		api_.engine_stop();
 		return false;
 	}
 
@@ -176,11 +248,13 @@ void EngineInstance::injectorLoop() {
 }
 
 void EngineInstance::shutdown() {
-	bool expected = false;
-	if (!shutDown_.compare_exchange_strong(expected, true))
+	std::lock_guard<std::mutex> lock(shutdownMutex_);
+	if (shutDown_)
 		return;
+	shutDown_ = true;
 	if (!started_.load())
 		return;
+	started_.store(false);
 	stopping_ = true;
 	injectorCv_.notify_all();
 	if (injectorThread_.joinable())
@@ -191,8 +265,7 @@ void EngineInstance::shutdown() {
 }
 
 EngineInstance::~EngineInstance() {
-	// No-op for running instances (never destroyed); only reached when
-	// start() failed, in which case shutdown() sees started_ == false.
+	// The DSO stays loaded; only the C++ wrapper is released here.
 	shutdown();
 }
 

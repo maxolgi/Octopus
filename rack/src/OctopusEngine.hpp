@@ -2,6 +2,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -19,17 +20,15 @@ struct RawMidiEvent {
 
 static const int NUM_TRACKS = 10;
 
-// Independent sequencer instances. Each is a dlopen'd copy of the engine
-// DSO (engines/engineN.so — identical content); distinct paths give
-// distinct handles, so every instance owns its firmware globals, threads
-// and callbacks. Slots are never freed: the engine is one-shot per DSO,
-// so a deleted module keeps its slot until Rack restarts.
+// Independent sequencer instances. Each starts from a newly copied DSO
+// inode, so reusing a slot never reuses firmware globals. Engine objects
+// are shared with their owners; DSOs remain loaded for the process lifetime.
 static const int MAX_ENGINE_SLOTS = 4;
 
 class EngineInstance {
 public:
-	// dlopen engines/engine<slot>.so, register callbacks, start the
-	// engine. Returns false on failure (handle closed, slot stays free).
+	// Load a fresh DSO copy, register callbacks, and start the engine.
+	// Returns false on failure; the slot stays free.
 	bool start(int slot);
 
 	bool started() const { return started_.load(); }
@@ -52,16 +51,18 @@ public:
 	// lock, which the audio thread must not block on).
 	void queueClockPulse();
 
-	int clockSource() const { return api_.clock_source(); }
-	void saveState() { api_.save_state(NULL); }
+	int clockSource() const { return started_.load() ? api_.clock_source() : 0; }
+	void saveState() {
+		if (started_.load()) api_.save_state(NULL);
+	}
 
 	// Inject a raw OSC packet (same path as the UDP server).
-	void send(const uint8_t* buf, int len) { api_.send_osc(buf, len); }
+	void send(const uint8_t* buf, int len) {
+		if (started_.load()) api_.send_osc(buf, len);
+	}
 
 	// Idempotent: joins the injector thread and stops this engine's
-	// threads so no frame or MIDI callback fires after teardown. Only
-	// reachable from shutdownAllEngines(); started instances are never
-	// destroyed individually.
+	// threads so no frame or MIDI callback fires after teardown.
 	void shutdown();
 
 	// Engine callbacks — sequencer/render threads, must not block.
@@ -106,7 +107,8 @@ private:
 	std::atomic<int> trackCh_[NUM_TRACKS];
 
 	std::atomic<bool> stopping_{false};
-	std::atomic<bool> shutDown_{false};
+	std::mutex shutdownMutex_;
+	bool shutDown_ = false;
 
 	// Clock pulse queue: injector thread drains, process() produces.
 	std::atomic<int> clockPulses_{0};
@@ -115,10 +117,13 @@ private:
 	std::thread injectorThread_;
 };
 
-// Returns a free engine instance (slot 1..MAX_ENGINE_SLOTS), or NULL when
-// all slots are taken or the DSOs are missing. Never fails partially: a
-// slot is occupied only by a running engine.
-EngineInstance* acquireEngine();
+// Returns a free engine instance (slot 1..MAX_ENGINE_SLOTS), or an empty
+// pointer when all slots are taken or the DSOs are missing.
+std::shared_ptr<EngineInstance> acquireEngine();
+
+// Stop an instance and release its slot after shutdown. The caller keeps
+// a shared reference until module and widget teardown are complete.
+void releaseEngine(std::shared_ptr<EngineInstance> instance);
 
 // Stops every engine instance. Called from the plugin's destroy() —
 // joinable std::threads destroyed at exit would call std::terminate(),
