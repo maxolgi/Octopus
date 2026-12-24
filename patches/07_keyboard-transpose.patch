@@ -1,0 +1,94 @@
+diff --git a/OCT_OS/_OCT_Viewer/show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h b/OCT_OS/_OCT_Viewer/show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h
+index 0053ca5..648dcb7 100644
+--- a/OCT_OS/_OCT_Viewer/show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h
++++ b/OCT_OS/_OCT_Viewer/show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h
+@@ -185,63 +185,50 @@
+ 					break;
+ 				#ifdef FEATURE_ENABLE_KEYBOARD_TRANSPOSE
+ 				case ATTR_MIDITCH:
+-					if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] == 0 ){
++					if ( 	target_page->Track[i]->attr_STATUS == 0 ){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS+1
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS+1,
+ 							i,	MIR_RED );
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS+1
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS+1,
+ 							i,	MIR_BLINK );
+ 					}
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 16
++					else if ( 	target_page->Track[i]->attr_STATUS <= 16
+ 						){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-0
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-0,
+ 							i,	MIR_GREEN);
+ 					}
+ 
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 32
++					else if ( 	target_page->Track[i]->attr_STATUS <= 32
+ 						){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-16
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-16,
+ 							i,	MIR_RED);
+ 					}
+ 
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 48
++					else if ( 	target_page->Track[i]->attr_STATUS <= 48
+ 						){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-32
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-32,
+ 							i,	MIR_GREEN);
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-32
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-32,
+ 							i,	MIR_BLINK);
+ 					}
+ 
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 64
++					else if ( 	target_page->Track[i]->attr_STATUS <= 64
+ 						){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-48
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-48,
+ 							i,	MIR_RED );
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-48
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-48,
+ 							i,	MIR_BLINK );
+ 					}
+ 					break;
+diff --git a/OCT_OS/_OCT_exe_rots/rot_editorblock.h b/OCT_OS/_OCT_exe_rots/rot_editorblock.h
+index 9573f62..7192b2f 100644
+--- a/OCT_OS/_OCT_exe_rots/rot_editorblock.h
++++ b/OCT_OS/_OCT_exe_rots/rot_editorblock.h
+@@ -293,8 +293,6 @@ void rot_exe_MIX2EDIT( 	unsigned char rotNdx,
+ 
+ 					if ((1<<i) & (target_page->trackSelection)) {
+ 
+-						target_page->Track[i]->event_offset[ATTR_MIDITCH] = 0;
+-
+ 							modify_parameter
+ 								(&target_page->Track[i]->attr_STATUS,
+ 									TRACK_MIN_MIDITCH, TRACK_MAX_MIDITCH, direction, OFF, FIXED);
