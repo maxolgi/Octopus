@@ -102,12 +102,8 @@ fn osc_unpack(data: &[u8]) -> (String, Vec<Value>) {
                 if data.len() - pos < 4 {
                     break;
                 }
-                let blen = i32::from_be_bytes([
-                    data[pos],
-                    data[pos + 1],
-                    data[pos + 2],
-                    data[pos + 3],
-                ]);
+                let blen =
+                    i32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
                 if blen < 0 {
                     break;
                 }
