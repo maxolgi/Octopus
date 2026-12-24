@@ -130,6 +130,9 @@ extern unsigned char MIR[2][17][5];
 
 /* Previous MIR for diffing */
 static unsigned char prev_MIR[2][17][5];
+static unsigned char pending_MIR[170];
+static int mir_pending = 0;
+static pthread_mutex_t mir_pending_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /* Check if MIR changed since last frame */
 static int mir_changed(void) {
@@ -139,25 +142,44 @@ static int mir_changed(void) {
 /* The main OSC output function — called instead of VIEWER_show_MIR() */
 void VIEWER_show_MIR(void) {
     extern unsigned char G_master_blinker;
-
-    /* Apply blink to a copy of MIR: when blinker is off, clear color bits
-     * where the blink bit is set (matches hardware VIEWER_show_MIR behavior) */
     unsigned char mir_out[170];
-    memcpy(mir_out, MIR, sizeof(MIR));
+    int set, row;
 
+    /* Snapshot firmware state under the same lock used by the sequencer. */
+    cyg_scheduler_lock();
+    memcpy(mir_out, MIR, sizeof(MIR));
     if (G_master_blinker == 0) {
-        int set, row;
         for (set = 0; set < 2; set++) {
             for (row = 0; row < 17; row++) {
                 int base = set * 85 + row * 5;
-                mir_out[base + 1] &= ~mir_out[base + 0]; /* red */
-                mir_out[base + 2] &= ~mir_out[base + 0]; /* green */
+                mir_out[base + 1] &= ~mir_out[base + 0];
+                mir_out[base + 2] &= ~mir_out[base + 0];
             }
         }
     }
+    cyg_scheduler_unlock();
 
-    /* Send the processed MIR if changed */
-    if (memcmp(mir_out, prev_MIR, sizeof(mir_out)) != 0) {
+    /* Delivery happens on the render thread after it releases the scheduler
+     * lock, so host callbacks never run in firmware critical sections. */
+    pthread_mutex_lock(&mir_pending_mutex);
+    memcpy(pending_MIR, mir_out, sizeof(pending_MIR));
+    mir_pending = 1;
+    pthread_mutex_unlock(&mir_pending_mutex);
+}
+
+static void osc_render_send_pending(void) {
+    unsigned char mir_out[170];
+    int have_frame = 0;
+
+    pthread_mutex_lock(&mir_pending_mutex);
+    if (mir_pending) {
+        memcpy(mir_out, pending_MIR, sizeof(mir_out));
+        mir_pending = 0;
+        have_frame = 1;
+    }
+    pthread_mutex_unlock(&mir_pending_mutex);
+
+    if (have_frame && memcmp(mir_out, prev_MIR, sizeof(mir_out)) != 0) {
         osc_send_blob("/mir", mir_out, sizeof(mir_out));
         memcpy(prev_MIR, mir_out, sizeof(mir_out));
     }
@@ -187,24 +209,23 @@ static void *render_thread_func(void *arg) {
     fprintf(stderr, "render: thread started (60 Hz)\n");
 
     while (render_running) {
-        /* Toggle blinker every BLINK_FRAMES */
+        int run_bit;
+
+        /* Serialize firmware state and MIR access. MIDI clock is sent by the
+         * sequencer before it acquires this lock. */
+        cyg_scheduler_lock();
         frame++;
         if (frame % BLINK_FRAMES == 0) {
             G_master_blinker ^= 1;
         }
-
-        /* Refresh the page display (fills MIR via firmware fill/show pipeline,
-         * then calls VIEWER_show_MIR() which sends OSC).
-         *
-         * No scheduler lock — the original firmware's showPage_thread
-         * (show__master.h:74-80) deliberately ran Page_full_refresh()
-         * WITHOUT the scheduler lock to avoid blocking the sequencer.
-         * Re-enabling it here caused MIDI clock jitter because the
-         * sequencer thread blocks on the same global mutex. */
         Page_full_refresh();
+        run_bit = G_run_bit;
+        cyg_scheduler_unlock();
 
-        /* Send transport/zoom state */
-        osc_send_int("/transport", G_run_bit ? 1 : 0);
+        /* Host callbacks and UDP output stay outside firmware critical
+         * sections. */
+        osc_render_send_pending();
+        osc_send_int("/transport", run_bit ? 1 : 0);
 
 #ifdef _WIN32
         Sleep(16);  /* ~60 Hz (Sleep granularity is 1ms after timeBeginPeriod) */
