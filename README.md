@@ -64,21 +64,23 @@ POSIX semaphores, and timerfd. No original firmware logic is modified (only
 
 | Address | Args | Maps to |
 |---|---|---|
-| `/octopus/key` | `ii` (index 1–260, press 1/release 0) | `executeKey(index)` |
-| `/octopus/rotary` | `ii` (id 0–20, INC=2/DEC=1) | `executeRot()` |
-| `/octopus/transport` | `s` ("start"/"stop"/"pause"/"continue") | transport state |
-| `/octopus/tempo` | `i` (bpm 10–199) | `G_master_tempo` |
-| `/octopus/zoom` | `i` (level 0–14) | `G_zoom_level` |
-| `/octopus/clocksource` | `i` (0=OFF, 1=INT, 2=EXT) | `G_clock_source` |
-| `/octopus/quit` | — | clean shutdown |
+| `/key` | `ii` (index 0–260, press 1/release 0) | `executeKey(index)` |
+| `/rotary` | `ii` (id 0–20, INC=2/DEC=1) | `executeRot()` |
+| `/transport` | `s` ("start"/"stop"/"pause"/"continue") | transport state |
+| `/tempo` | `i` (bpm 10–199) | `G_master_tempo` |
+| `/zoom` | `i` (level 0–14) | `G_zoom_level` |
+| `/clocksource` | `i` (0=OFF, 1=INT, 2=EXT) | `G_clock_source` |
+| `/quit` | — | clean shutdown |
+
+Input addresses also accept the optional `/octopus/` prefix, including
+name-based forms such as `/octopus/key/REC`.
 
 **Output (engine → control surface):**
 
 | Address | Args | Content |
 |---|---|---|
-| `/octopus/mir` | `b` (170-byte blob) | Full MIR LED framebuffer |
-| `/octopus/blink` | `i` | Master blinker phase |
-| `/octopus/transport` | `i` | Playing (1) / stopped (0) |
+| `/mir` | `b` (170-byte blob) | Full MIR LED framebuffer |
+| `/transport` | `i` | Playing (1) / stopped (0) |
 
 ### Key Index Reference
 

@@ -99,7 +99,7 @@ def midi_capture():
         try:
             data, addr = sock.recvfrom(4096)
             addr_str = data.split(b'\x00')[0].decode('ascii', errors='replace')
-            if addr_str == '/octopus/mir':
+            if addr_str == '/mir':
                 # Parse blob
                 pos = 0
                 alen = len(data.split(b'\x00')[0]) + 1

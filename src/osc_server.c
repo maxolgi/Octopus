@@ -377,7 +377,12 @@ static void handle_rotary(int rotNdx, int dir) {
 }
 
 /* Dispatch a parsed OSC message to the appropriate firmware function */
-static void osc_dispatch(const osc_message_t *msg) {
+static void osc_dispatch(osc_message_t *msg) {
+    /* Accept the documented optional namespace without changing the wire
+     * address used by the rest of the dispatcher. */
+    if (strncmp(msg->address, "/octopus/", 9) == 0)
+        memmove(msg->address, msg->address + 8, strlen(msg->address + 8) + 1);
+
     /* /key/<NAME> <press> — name-based key press */
     if (strncmp(msg->address, "/key/", 5) == 0) {
         int keyNdx = lookup_name(key_name_table, msg->address + 5);

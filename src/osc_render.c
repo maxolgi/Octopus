@@ -265,7 +265,9 @@ void osc_render_init(const char *host, int port) {
 }
 
 void osc_render_update_target(const struct sockaddr_in *new_addr) {
-    if (new_addr && render_sockfd >= 0) {
+    /* Open Stage Control listens on 9000 and sends from that socket. Other
+     * clients use ephemeral source ports and must not steal MIR output. */
+    if (new_addr && render_sockfd >= 0 && ntohs(new_addr->sin_port) == 9000) {
         char ipstr[INET_ADDRSTRLEN];
         inet_ntop(AF_INET, &new_addr->sin_addr, ipstr, sizeof(ipstr));
         fprintf(stderr, "osc_render: target updated to %s:%d\n",
