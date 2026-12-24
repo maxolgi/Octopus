@@ -297,11 +297,11 @@ void SurfaceWidget::buildTables() {
 	}
 
 	// Side bow (chords): ALN anchored below STP on the R_ARC circle, then
-	// a flatter curve — every x step stays >= 20px so neighbors never
-	// overlap, while the vertical gap growth is halved versus the
-	// concentric circle (~2px/step instead of ~4px/step) so C6 ends lower.
+	// a gentle curve — every x step stays >= 20px so neighbors never
+	// overlap, while the vertical gap growth is reduced (~3px/step
+	// instead of the concentric circle's ~4px/step) so C6 ends lower.
 	static const float CHORD_DX[7] = {27.5f, 26.f, 24.5f, 23.f, 21.5f, 20.5f, 20.f};
-	static const float CHORD_DY[7] = {2.f, 4.5f, 6.5f, 8.7f, 10.8f, 12.9f, 15.1f};
+	static const float CHORD_DY[7] = {2.f, 5.f, 8.f, 11.f, 14.f, 17.f, 20.f};
 	{
 		math::Vec c(CIRCLE_CX, CIRCLE_CY + R_ARC);
 		for (int i = 0; i < 8; i++) {
