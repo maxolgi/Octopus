@@ -20,13 +20,36 @@ OctopusModule::OctopusModule() {
 	}
 	configOutput(CLOCK_OUTPUT, "MIDI clock trigger (24 PPQN)");
 	configInput(CLOCK_INPUT, "External MIDI clock (set clock source to External)");
+}
 
-	engineInst = acquireEngine();
+void OctopusModule::ensureEngine() {
+	if (!removed_ && !engineInst && !statePath_.empty())
+		engineInst = acquireEngine(statePath_);
+}
+
+void OctopusModule::onAdd(const AddEvent& e) {
+	(void)e;
+	removed_ = false;
+	// Patch storage is module-specific and is restored with the Rack patch.
+	statePath_ = createPatchStorageDirectory() + "/octopus_state.bin";
+	ensureEngine();
+}
+
+void OctopusModule::onRemove(const RemoveEvent& e) {
+	(void)e;
+	removed_ = true;
+	if (engineInst) {
+		engineInst->saveState();
+		releaseEngine(engineInst);
+		engineInst = NULL;
+	}
 }
 
 // Saving the Rack patch (or Rack's autosave on clean exit) persists the
 // engine state, so sequences survive without the panel button.
 void OctopusModule::onSave(const SaveEvent& e) {
+	(void)e;
+	ensureEngine();
 	if (engineInst)
 		engineInst->saveState();
 }
@@ -98,16 +121,19 @@ OctopusModuleWidget::OctopusModuleWidget(OctopusModule* module) {
 	box.size = math::Vec(PANEL_W, PANEL_H);
 
 	// Panel: framebuffer wrapper (MIR-driven redraws) + custom surface.
+	if (module)
+		module->ensureEngine();
 	EngineInstance* engine = module ? module->engineInst : NULL;
-	auto* fb = new MirFramebuffer();
-	fb->engine_ = engine;
-	fb->box.pos = math::Vec(0, 0);
-	fb->box.size = box.size;
-	auto* surface = new SurfaceWidget(engine);
-	surface->box.pos = math::Vec(0, 0);
-	surface->box.size = box.size;
-	fb->addChild(surface);
-	addChild(fb);
+	engine_ = engine;
+	framebuffer_ = new MirFramebuffer();
+	framebuffer_->engine_ = engine;
+	framebuffer_->box.pos = math::Vec(0, 0);
+	framebuffer_->box.size = box.size;
+	surface_ = new SurfaceWidget(engine);
+	surface_->box.pos = math::Vec(0, 0);
+	surface_->box.size = box.size;
+	framebuffer_->addChild(surface_);
+	addChild(framebuffer_);
 
 	if (module) {
 		for (int t = 0; t < NUM_TRACKS; t++) {
@@ -126,10 +152,23 @@ OctopusModuleWidget::OctopusModuleWidget(OctopusModule* module) {
 	}
 }
 
+void OctopusModuleWidget::step() {
+	if (module) {
+		OctopusModule* m = dynamic_cast<OctopusModule*>(module);
+		if (m && m->engineInst != engine_) {
+			engine_ = m->engineInst;
+			if (framebuffer_) framebuffer_->engine_ = engine_;
+			if (surface_) surface_->engine_ = engine_;
+		}
+	}
+	ModuleWidget::step();
+}
+
 void OctopusModuleWidget::appendContextMenu(ui::Menu* menu) {
 	OctopusModule* m = dynamic_cast<OctopusModule*>(module);
 	if (!m)
 		return;
+	m->ensureEngine();
 	EngineInstance* e = m->engineInst;
 
 	menu->addChild(createMenuLabel("Octopus engine"));
