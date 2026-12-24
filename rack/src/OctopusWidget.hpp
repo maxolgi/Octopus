@@ -54,7 +54,6 @@ struct SurfaceWidget : widget::OpaqueWidget {
 
 	std::vector<KeyButton> keys_;
 	std::vector<RotaryDef> rotaries_;
-	math::Rect saveBtn_;
 
 	// MIR snapshot (copied in step())
 	uint8_t mir_[170];
@@ -87,7 +86,6 @@ struct SurfaceWidget : widget::OpaqueWidget {
 
 	void sendKey(int key, int press);
 	void sendRotary(int index, int dir);
-	void sendSave();
 	void requestRepaint();
 
 	// 0=off 1=red 2=green 3=yellow

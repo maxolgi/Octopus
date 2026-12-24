@@ -39,11 +39,6 @@ static const float R_ARC = 165.f;  // chord-arc radius (outside the outer ring)
 static const float TPO_X = 1020.f;
 static const float TPO_Y = 50.f;
 
-static const float SAVE_X = 96.f;
-static const float SAVE_Y = 344.f;
-static const float SAVE_W = 64.f;
-static const float SAVE_H = 20.f;
-
 static const char* ATTR_LABELS[10] = {"VEL", "PIT", "LEN", "STR", "POS", "DIR", "AMT", "GRV", "MCC", "MCH"};
 static const char* MUT_LABELS[10] = {"TGGL", "SOLO", "CLR", "RND", "FLT", "RMX", "EFF", "ZOOM", "CPY", "PST"};
 static const char* MIX_LABELS[16] = {"MIX", "SEL", "ATR", "VOL", "PAN", "MOD", "EXP", "U0", "U1", "U2", "U3", "U4", "U5", "MUT", "EDT", "ESC"};
@@ -323,8 +318,6 @@ void SurfaceWidget::buildTables() {
 
 	// TPO rotary (index 0)
 	rotaries_.push_back({0, "TPO", math::Vec(TPO_X, TPO_Y)});
-
-	saveBtn_ = math::Rect(SAVE_X, SAVE_Y, SAVE_W, SAVE_H);
 }
 
 SurfaceWidget::SurfaceWidget(bool owner)
@@ -379,11 +372,6 @@ void SurfaceWidget::sendRotary(int index, int dir) {
 void SurfaceWidget::requestRepaint() {
 	if (auto* fb = dynamic_cast<MirFramebuffer*>(getParent()))
 		fb->dirty = true;
-}
-
-void SurfaceWidget::sendSave() {
-	uint8_t buf[64];
-	oscSend(buf, oscSave(buf));
 }
 
 // ============================================================
@@ -446,10 +434,6 @@ void SurfaceWidget::onButton(const ButtonEvent& e) {
 		else if (hitKey(e.pos, &b)) {
 			sendKey(b->key, 1);
 			heldKey_ = b->key;
-			e.consume(this);
-		}
-		else if (saveBtn_.contains(e.pos)) {
-			sendSave();
 			e.consume(this);
 		}
 		else if (hitRotary(e.pos, &rot)) {
@@ -650,14 +634,10 @@ void SurfaceWidget::drawCircle(NVGcontext* vg) {
 }
 
 void SurfaceWidget::drawBottomBar(NVGcontext* vg) {
-	// SAVE button
-	fillRounded(vg, saveBtn_, 3.f, BTN_BG, BTN_EDGE);
-	drawText(vg, saveBtn_.getCenter().x, saveBtn_.getCenter().y, 9, "SAVE", LABEL_FG, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-
 	// RUN indicator
 	int run = engine().runBit();
-	drawLed(vg, math::Vec(SAVE_X + SAVE_W + 24.f, SAVE_Y + 10.f), 6.f, run ? 2 : 0);
-	drawText(vg, SAVE_X + SAVE_W + 36.f, SAVE_Y + 10.f, 8, run ? "RUN" : "STOP", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+	drawLed(vg, math::Vec(210.f, 354.f), 6.f, run ? 2 : 0);
+	drawText(vg, 222.f, 354.f, 8, run ? "RUN" : "STOP", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
 	// Port labels (ports themselves are ModuleWidget children)
 	static const char* CLK_LABELS[2] = {"CLK IN", "CLK OUT"};

@@ -38,9 +38,9 @@ One **Octopus** module = the whole instrument (56 HP panel):
 - **Panel** — the control surface as on the web GUI: per-track rows
   (MIX rotary, attribute button, 16 step pads, mutator button, attribute
   rotary), mix strip, the circle (zoom/transport/scale/chords/BigKnob),
-  TPO rotary, SAVE key. LEDs render the MIR 1:1 with the web GUI.
+  TPO rotary. LEDs render the MIR 1:1 with the web GUI.
   Click pads to toggle steps; drag across pads to paint; drag knobs
-  vertically like the web GUI rotaries.
+  vertically or scroll the mouse wheel like the web GUI rotaries.
 - **Per-track outputs** — GATE / PITCH / VEL port triplets for each of
   the 10 tracks (columns right of the matrix, aligned with the track
   rows). Notes are routed to tracks by the track's MCH channel; on a
@@ -55,6 +55,10 @@ One **Octopus** module = the whole instrument (56 HP panel):
   sync on the hardware. Pulses are sampled per audio block, so keep
   trigger widths above one block.
 - **Right-click menu** — clock source, save engine state.
+- **Patch save persists the engine state**: saving the Rack patch (and
+  Rack's autosave on clean exit) writes `octopus_state.bin`, so
+  sequences survive without the context menu. The firmware's own
+  GRID+PGM gesture also saves.
 
 ## Semantics and limitations
 
@@ -69,9 +73,10 @@ One **Octopus** module = the whole instrument (56 HP panel):
   sequencer thread's own jitter: without `SCHED_FIFO` (usually denied
   to desktop apps) the engine's clock bytes are best-effort, and two
   clocks landing in the same audio block merge into one output pulse.
-- **Patch save/load does not capture engine state** (engine state lives
-  in `<Rack user dir>/octopus_state.bin`, auto-loaded at engine start).
-  Use SAVE / the context menu to persist.
+- **Patch save/load does not capture engine state per patch** (engine
+  state lives in `<Rack user dir>/octopus_state.bin`, auto-loaded at
+  engine start, written when you save the Rack patch — see above).
+  Two Rack patches therefore share the same sequencer state.
 - OSC UDP port **8000** still listens in-process: external control
   surfaces and `tests/test_osc.py` work against a running Rack instance.
 - **A/B channel mute of engine state**: deleting the module does not

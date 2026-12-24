@@ -222,10 +222,6 @@ int oscClockSource(uint8_t* buf, int source) {
 	return pos;
 }
 
-int oscSave(uint8_t* buf) {
-	return packAddress(buf, "/save", ",");
-}
-
 void oscSend(const uint8_t* buf, int len) {
 	oct_send_osc(buf, len);
 }

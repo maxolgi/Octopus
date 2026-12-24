@@ -36,6 +36,9 @@ struct OctopusModule : engine::Module {
 
 	void process(const ProcessArgs& args) override;
 	void applyNote(int track, uint8_t note, uint8_t vel);
+
+	// Rack patch save (and clean-exit autosave) → engine state save
+	void onSave(const SaveEvent& e) override;
 };
 
 struct OctopusModuleWidget : app::ModuleWidget {

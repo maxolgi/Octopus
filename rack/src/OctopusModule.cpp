@@ -24,8 +24,14 @@ OctopusModule::OctopusModule() {
 	owner = engine().start();
 }
 
-void OctopusModule::applyNote(int track, uint8_t note, uint8_t vel) {
-	if (track < 0 || track >= NUM_TRACKS)
+// Saving the Rack patch (or Rack's autosave on clean exit) persists the
+// engine state, so sequences survive without the panel button.
+void OctopusModule::onSave(const SaveEvent& e) {
+	if (engine().started())
+		oct_save_state(nullptr);
+}
+
+void OctopusModule::applyNote(int track, uint8_t note, uint8_t vel) {	if (track < 0 || track >= NUM_TRACKS)
 		return;
 	if (vel > 0) {
 		pitch_[track] = note / 12.f;

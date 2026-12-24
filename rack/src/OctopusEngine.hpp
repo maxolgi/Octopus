@@ -89,7 +89,6 @@ int oscKey(uint8_t* buf, int keyIndex, int press);
 int oscRotary(uint8_t* buf, int rotIndex, int dir);  // dir: 1 dec, 2 inc
 int oscTransport(uint8_t* buf, const char* cmd);
 int oscClockSource(uint8_t* buf, int source);
-int oscSave(uint8_t* buf);
 void oscSend(const uint8_t* buf, int len);
 
 } // namespace octopus
