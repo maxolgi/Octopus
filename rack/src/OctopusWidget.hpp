@@ -19,11 +19,13 @@ constexpr float CLOCK_PORT_X[2] = {20.f, 52.f};
 constexpr float CLOCK_PORT_Y = 361.f;
 
 struct SurfaceWidget;
+struct EngineInstance;
 
 // Caches the whole panel in a framebuffer; marks itself dirty whenever the
 // engine publishes a new MIR frame so LEDs animate.
 struct MirFramebuffer : widget::FramebufferWidget {
 	uint64_t drawn_ = 0;
+	EngineInstance* engine_ = NULL;
 	void step() override;
 };
 
@@ -31,7 +33,9 @@ struct MirFramebuffer : widget::FramebufferWidget {
 // mix strip, circle, rotaries. One widget that draws everything from the
 // MIR snapshot and hit-tests mouse events against the same tables.
 struct SurfaceWidget : widget::OpaqueWidget {
-	bool owner_ = false;
+	// NULL when no free engine slot: the surface still draws (LEDs off)
+	// and input is ignored.
+	EngineInstance* engine_ = NULL;
 
 	struct KeyButton {
 		int key;               // OSC key index
@@ -72,7 +76,7 @@ struct SurfaceWidget : widget::OpaqueWidget {
 	float scrollAccum_ = 0.f;
 	int scrollRotary_ = -1;
 
-	SurfaceWidget(bool owner);
+	SurfaceWidget(EngineInstance* engine);
 
 	void step() override;
 	void draw(const DrawArgs& args) override;

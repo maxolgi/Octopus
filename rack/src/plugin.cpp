@@ -12,9 +12,9 @@ void init(Plugin* plugin) {
 
 
 void destroy() {
-	// Rack calls this at exit before unloading the plugin. Stops the
-	// injector thread and the engine threads; without this the joinable
-	// std::thread would terminate the process at static destruction and
-	// Rack would report a crash on the next start.
-	octopus::engine().shutdown();
+	// Rack calls this at exit before unloading the plugin. Stops every
+	// engine instance's threads; without this the joinable std::threads
+	// would terminate the process at static destruction and Rack would
+	// report a crash on the next start.
+	octopus::shutdownAllEngines();
 }

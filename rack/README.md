@@ -4,10 +4,14 @@ Hosts the Octopus firmware engine in-process inside VCV Rack (v2) and
 exposes the full control surface (matrix, circle, mix strip, rotaries)
 plus CV/Gate outputs derived from the engine's MIDI stream.
 
-The plugin links the C engine (`build/liboctopus.a`, built by the repo
-root Makefile) and uses the hosted engine API: OSC input via
-`oct_send_osc()`, MIR frames via the frame callback, note events via the
-MIDI tap (`oct_set_midi_callback`).
+The plugin hosts the C engine in-process: each Octopus module owns an
+engine instance, a `dlopen`'d copy of the engine DSO
+(`engines/engineN.so`, linked from `build/liboctopus.a`). Distinct paths
+give distinct handles, so every instance has its own copy of the
+firmware's globals — up to 4 fully independent sequencers per Rack
+process. The hosted engine API is called through a dlsym'd table:
+OSC input via `oct_send_osc()`, MIR frames via the frame callback, note
+events via the MIDI tap (`oct_set_midi_callback`).
 
 ## Build
 
@@ -24,7 +28,8 @@ Then:
 
 ```sh
 cd rack
-make          # builds ../build/liboctopus.a (if needed) + plugin.so
+make          # ../build/liboctopus.a (if needed) + plugin.so + engines/*.so
+make multi-test   # two instances must be independent (notes on A, none on B)
 make dltest   # smoke test: resolve plugin.so against libRack
 make install  # install into ~/.local/share/Rack2/plugins-...
 ```
@@ -33,7 +38,13 @@ To build against another SDK copy: `make RACK_DIR=/path/to/Rack-SDK`.
 
 ## Module
 
-One **Octopus** module = the whole instrument (56 HP panel):
+One **Octopus** module = the whole instrument (56 HP panel). **Up to 4
+independent instances per patch** — each module gets its own engine
+(copy of the engine DSO with its own globals, threads and state file),
+so several Octopuses play separate patterns side by side. A 5th module
+shows *no free engine slot* on the panel and stays silent: engine slots
+are never freed (the engine is one-shot per instance), restart Rack to
+reset them.
 
 - **Panel** — the control surface as on the web GUI: per-track rows
   (MIX rotary, attribute button, 16 step pads, mutator button, attribute
@@ -56,15 +67,16 @@ One **Octopus** module = the whole instrument (56 HP panel):
   trigger widths above one block.
 - **Right-click menu** — clock source, save engine state.
 - **Patch save persists the engine state**: saving the Rack patch (and
-  Rack's autosave on clean exit) writes `octopus_state.bin`, so
+  Rack's autosave on clean exit) writes each instance's state file, so
   sequences survive without the context menu. The firmware's own
   GRID+PGM gesture also saves.
 
 ## Semantics and limitations
 
-- **One engine per Rack process** (the engine is one-shot): the first
-  module instance starts it and owns the CV outputs; further instances
-  act as extra control surfaces for the same sequencer.
+- **Engine state is per instance**: slot 1 keeps the historical
+  `<Rack user dir>/octopus_state.bin`; slots 2-4 write
+  `octopus_state_2.bin` … `octopus_state_4.bin`. Each loads its own file
+  at engine start.
 - The sequencer **free-runs on its own clock** (tempo via TPO rotary /
   OSC) or follows `CLK IN` in External clock-source mode; it is never
   slaved to the Rack audio engine's transport.
@@ -73,12 +85,12 @@ One **Octopus** module = the whole instrument (56 HP panel):
   sequencer thread's own jitter: without `SCHED_FIFO` (usually denied
   to desktop apps) the engine's clock bytes are best-effort, and two
   clocks landing in the same audio block merge into one output pulse.
-- **Patch save/load does not capture engine state per patch** (engine
-  state lives in `<Rack user dir>/octopus_state.bin`, auto-loaded at
-  engine start, written when you save the Rack patch — see above).
-  Two Rack patches therefore share the same sequencer state.
-- OSC UDP port **8000** still listens in-process: external control
-  surfaces and `tests/test_osc.py` work against a running Rack instance.
-- **A/B channel mute of engine state**: deleting the module does not
-  stop the engine (deliberately — stop is final); restart Rack for a
-  fresh engine.
+- **Patch save/load does not capture engine state per patch**: every
+  running instance saves its state file when you save the Rack patch,
+  so two Rack patches using the same slots share sequencer state
+  (whichever patch was saved last wins on reload).
+- OSC UDP port **8000** listens only for the first instance (slot 1):
+  external control surfaces and `tests/test_osc.py` drive instance 1.
+  Later slots have no UDP listener.
+- **The engine never stops on module delete** (stop is final — the slot
+  stays occupied); restart Rack for fresh engines.

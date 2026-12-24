@@ -21,9 +21,9 @@ struct OctopusModule : engine::Module {
 		NUM_INPUTS
 	};
 
-	// True for the module instance that started the engine; only the owner
-	// drains the MIDI tap queue (single consumer).
-	bool owner = false;
+	// This module's engine instance — every instance is a full
+	// independent sequencer. NULL when no free slot remains.
+	EngineInstance* engineInst = NULL;
 
 	float pitch_[NUM_TRACKS] = {};
 	float gate_[NUM_TRACKS] = {};

@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <thread>
 #include "engine_api.h"
 
@@ -18,21 +19,28 @@ struct RawMidiEvent {
 
 static const int NUM_TRACKS = 10;
 
-// One firmware engine per Rack process (the engine is one-shot). The first
-// start() caller is the owner: its Module::process() drains the MIDI queue.
-// Every module instance displays the MIR and can send OSC — they all drive
-// the same sequencer.
-class Engine {
+// Independent sequencer instances. Each is a dlopen'd copy of the engine
+// DSO (engines/engineN.so — identical content); distinct paths give
+// distinct handles, so every instance owns its firmware globals, threads
+// and callbacks. Slots are never freed: the engine is one-shot per DSO,
+// so a deleted module keeps its slot until Rack restarts.
+static const int MAX_ENGINE_SLOTS = 4;
+
+class EngineInstance {
 public:
-	// Returns true if this caller started the engine (owner).
-	bool start();
+	// dlopen engines/engine<slot>.so, register callbacks, start the
+	// engine. Returns false on failure (handle closed, slot stays free).
+	bool start(int slot);
+
 	bool started() const { return started_.load(); }
+	int slot() const { return slot_; }
+	const std::string& statePath() const { return statePath_; }
 
 	uint64_t mirVersion();
 	void copyMir(uint8_t out[170]);
 	int runBit() const { return runBit_.load(); }
 
-	// Called by the owner module in process().
+	// Called by the owning module in process().
 	int drainMidi(RawMidiEvent* out, int max);
 
 	// Track -> MIDI channel (val0 encoding). Updated by the injector
@@ -44,21 +52,47 @@ public:
 	// lock, which the audio thread must not block on).
 	void queueClockPulse();
 
-	// Idempotent: joins the injector thread and stops the engine threads
-	// (oct_engine_stop) so nothing touches Engine state after teardown.
-	// Called from the plugin's destroy() and the Engine destructor — a
-	// joinable std::thread destroyed at exit would call std::terminate(),
-	// which Rack's startup would report as a crash.
+	int clockSource() const { return api_.clock_source(); }
+	void saveState() { api_.save_state(NULL); }
+
+	// Inject a raw OSC packet (same path as the UDP server).
+	void send(const uint8_t* buf, int len) { api_.send_osc(buf, len); }
+
+	// Idempotent: joins the injector thread and stops this engine's
+	// threads so no frame or MIDI callback fires after teardown. Only
+	// reachable from shutdownAllEngines(); started instances are never
+	// destroyed individually.
 	void shutdown();
 
 	// Engine callbacks — sequencer/render threads, must not block.
 	void onFrame(const uint8_t* buf, int len);
 	void onMidi(int type, int val0, int val1, int val2);
 
-	~Engine();
+	~EngineInstance();
 
 private:
 	void injectorLoop();
+	bool loadApi();
+
+	// dlsym'd API table (signatures per engine_api.h)
+	struct Api {
+		int (*engine_start)(const oct_engine_opts_t*);
+		void (*engine_stop)();
+		void (*send_osc)(const unsigned char*, int);
+		void (*save_state)(const char*);
+		void (*set_frame_callback)(oct_frame_cb_t);
+		void (*set_midi_callback)(oct_midi_cb_t);
+		int (*track_midi_channel)(int);
+		void (*set_track_midi_channel)(int, int);
+		int (*state_was_loaded)();
+		int (*clock_source)();
+		void (*send_midi_realtime)(unsigned char);
+	};
+
+	int slot_ = 0;
+	void* dlh_ = NULL;
+	std::string statePath_;
+	Api api_ = {};
 
 	std::atomic<bool> started_{false};
 	std::mutex midiMutex_;
@@ -81,7 +115,15 @@ private:
 	std::thread injectorThread_;
 };
 
-Engine& engine();
+// Returns a free engine instance (slot 1..MAX_ENGINE_SLOTS), or NULL when
+// all slots are taken or the DSOs are missing. Never fails partially: a
+// slot is occupied only by a running engine.
+EngineInstance* acquireEngine();
+
+// Stops every engine instance. Called from the plugin's destroy() —
+// joinable std::threads destroyed at exit would call std::terminate(),
+// which Rack's next start would report as a crash.
+void shutdownAllEngines();
 
 // OSC packet builders — same wire format as tests/test_osc.py. Returns
 // the packet length.
@@ -89,6 +131,5 @@ int oscKey(uint8_t* buf, int keyIndex, int press);
 int oscRotary(uint8_t* buf, int rotIndex, int dir);  // dir: 1 dec, 2 inc
 int oscTransport(uint8_t* buf, const char* cmd);
 int oscClockSource(uint8_t* buf, int source);
-void oscSend(const uint8_t* buf, int len);
 
 } // namespace octopus

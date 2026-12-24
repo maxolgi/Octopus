@@ -1,69 +1,150 @@
 #include "OctopusEngine.hpp"
+#include "plugin.hpp"
+#include <dlfcn.h>
+
 #include <chrono>
+#include <cstdio>
 #include <cstring>
-#include <string>
 
 #include <rack.hpp>
 
 
 namespace octopus {
 
-static void engineFrameCb(const unsigned char* buf, int len) {
-	engine().onFrame(buf, len);
+// Slot registry — also drives the per-slot callback trampolines below.
+static EngineInstance* g_slots[MAX_ENGINE_SLOTS] = {};
+
+// The engine callbacks take no user data, so each slot gets its own
+// trampoline that dispatches through the registry.
+template <int Slot>
+static void frameTramp(const unsigned char* buf, int len) {
+	if (g_slots[Slot - 1])
+		g_slots[Slot - 1]->onFrame(buf, len);
 }
 
-static void engineMidiCb(int type, int val0, int val1, int val2) {
-	engine().onMidi(type, val0, val1, val2);
+template <int Slot>
+static void midiTramp(int type, int val0, int val1, int val2) {
+	if (g_slots[Slot - 1])
+		g_slots[Slot - 1]->onMidi(type, val0, val1, val2);
 }
 
-Engine& engine() {
-	static Engine instance;
-	return instance;
+static const oct_frame_cb_t FRAME_TRAMPS[MAX_ENGINE_SLOTS] = {
+	&frameTramp<1>, &frameTramp<2>, &frameTramp<3>, &frameTramp<4>,
+};
+static const oct_midi_cb_t MIDI_TRAMPS[MAX_ENGINE_SLOTS] = {
+	&midiTramp<1>, &midiTramp<2>, &midiTramp<3>, &midiTramp<4>,
+};
+
+EngineInstance* acquireEngine() {
+	for (int slot = 1; slot <= MAX_ENGINE_SLOTS; slot++) {
+		if (g_slots[slot - 1])
+			continue;
+		EngineInstance* e = new EngineInstance();
+		if (e->start(slot))
+			return e;
+		delete e;  // start() failed; try the next slot
+	}
+	return NULL;
 }
 
-bool Engine::start() {
-	bool expected = false;
-	if (!started_.compare_exchange_strong(expected, true))
+void shutdownAllEngines() {
+	for (int i = 0; i < MAX_ENGINE_SLOTS; i++) {
+		if (g_slots[i])
+			g_slots[i]->shutdown();
+	}
+}
+
+// *(void**)&fn = dlsym(...) is the POSIX-blessed idiom for function
+// pointer lookup; the strict-aliasing technicality is universally fine.
+bool EngineInstance::loadApi() {
+#define SYM(var, name) do { \
+	*(void**)&api_.var = dlsym(dlh_, name); \
+	if (!api_.var) { \
+		fprintf(stderr, "octopus: dlsym %s: %s\n", name, dlerror()); \
+		return false; \
+	} \
+} while (0)
+	SYM(engine_start, "oct_engine_start");
+	SYM(engine_stop, "oct_engine_stop");
+	SYM(send_osc, "oct_send_osc");
+	SYM(save_state, "oct_save_state");
+	SYM(set_frame_callback, "oct_set_frame_callback");
+	SYM(set_midi_callback, "oct_set_midi_callback");
+	SYM(track_midi_channel, "oct_track_midi_channel");
+	SYM(set_track_midi_channel, "oct_set_track_midi_channel");
+	SYM(state_was_loaded, "oct_state_was_loaded");
+	SYM(clock_source, "oct_clock_source");
+	SYM(send_midi_realtime, "oct_send_midi_realtime");
+#undef SYM
+	return true;
+}
+
+bool EngineInstance::start(int slot) {
+	slot_ = slot;
+
+	std::string path = pluginInstance->path + "/engines/engine" + std::to_string(slot) + ".so";
+	dlh_ = dlopen(path.c_str(), RTLD_LOCAL | RTLD_NOW);
+	if (!dlh_) {
+		fprintf(stderr, "octopus: dlopen %s: %s\n", path.c_str(), dlerror());
 		return false;
+	}
+	if (!loadApi()) {
+		dlclose(dlh_);
+		dlh_ = NULL;
+		return false;
+	}
 
-	// State lives in the Rack user dir; the engine copies the string.
-	static std::string statePath = rack::asset::userDir + "/octopus_state.bin";
+	// State file: slot 1 keeps the historical path; later slots get
+	// their own so several instances stay independent.
+	if (slot == 1)
+		statePath_ = rack::asset::userDir + "/octopus_state.bin";
+	else
+		statePath_ = rack::asset::userDir + "/octopus_state_" + std::to_string(slot) + ".bin";
 
 	oct_engine_opts_t opts = {};
 	opts.hosted = 1;
-	// External OSC control surfaces (and tests/test_osc.py) keep working.
-	opts.osc_udp_port = 8000;
+	// Slot 1 keeps the OSC UDP port for external control surfaces and
+	// the test scripts; later slots have no listener.
+	opts.osc_udp_port = (slot == 1) ? 8000 : 0;
 	// CV comes from the MIDI tap; no ALSA/winmm auto-connections.
 	opts.out_a = -1;
 	opts.out_b = -1;
 	opts.midi_in = -1;
-	opts.state_file = statePath.c_str();
+	opts.state_file = statePath_.c_str();
 
-	oct_set_frame_callback(engineFrameCb);
-	oct_set_midi_callback(engineMidiCb);
-	oct_engine_start(&opts);
+	g_slots[slot - 1] = this;
+	api_.set_frame_callback(FRAME_TRAMPS[slot - 1]);
+	api_.set_midi_callback(MIDI_TRAMPS[slot - 1]);
+
+	if (api_.engine_start(&opts) != 0) {
+		fprintf(stderr, "octopus: engine slot %d failed to start\n", slot);
+		g_slots[slot - 1] = NULL;
+		dlclose(dlh_);
+		dlh_ = NULL;
+		return false;
+	}
 
 	// Fresh engine: all tracks default to MIDI channel 1, which merges
 	// every track onto one CV voice. Assign unique channels so the
 	// per-track outputs work out of the box (users can re-edit MCH).
-	if (!oct_state_was_loaded()) {
+	if (!api_.state_was_loaded()) {
 		for (int i = 0; i < NUM_TRACKS; i++)
-			oct_set_track_midi_channel(i, i + 1);
+			api_.set_track_midi_channel(i, i + 1);
 	}
-
 	for (int i = 0; i < NUM_TRACKS; i++)
-		trackCh_[i].store(oct_track_midi_channel(i));
+		trackCh_[i].store(api_.track_midi_channel(i));
 
-	injectorThread_ = std::thread(&Engine::injectorLoop, this);
+	started_.store(true);
+	injectorThread_ = std::thread(&EngineInstance::injectorLoop, this);
 	return true;
 }
 
-void Engine::trackChannels(int out[NUM_TRACKS]) {
+void EngineInstance::trackChannels(int out[NUM_TRACKS]) {
 	for (int i = 0; i < NUM_TRACKS; i++)
 		out[i] = trackCh_[i].load();
 }
 
-void Engine::queueClockPulse() {
+void EngineInstance::queueClockPulse() {
 	int pulses = clockPulses_.fetch_add(1) + 1;
 	// Bound the backlog: at 24 PPQN only ~1 pulse per 10 ms is real.
 	if (pulses > 64)
@@ -75,7 +156,7 @@ void Engine::queueClockPulse() {
 // channel map. Runs on its own thread: oct_send_midi_realtime() takes
 // the firmware scheduler lock, which neither the audio nor the render
 // thread may block on.
-void Engine::injectorLoop() {
+void EngineInstance::injectorLoop() {
 	auto lastMap = std::chrono::steady_clock::now() - std::chrono::seconds(1);
 	while (!stopping_.load()) {
 		std::unique_lock<std::mutex> lock(injectorMutex_);
@@ -83,45 +164,49 @@ void Engine::injectorLoop() {
 		int pulses = clockPulses_.exchange(0);
 		lock.unlock();
 		for (int i = 0; i < pulses; i++)
-			oct_send_midi_realtime(0xF8);
+			api_.send_midi_realtime(0xF8);
 
 		auto now = std::chrono::steady_clock::now();
 		if (now - lastMap > std::chrono::milliseconds(500)) {
 			lastMap = now;
 			for (int t = 0; t < NUM_TRACKS; t++)
-				trackCh_[t].store(oct_track_midi_channel(t));
+				trackCh_[t].store(api_.track_midi_channel(t));
 		}
 	}
 }
 
-void Engine::shutdown() {
+void EngineInstance::shutdown() {
 	bool expected = false;
 	if (!shutDown_.compare_exchange_strong(expected, true))
+		return;
+	if (!started_.load())
 		return;
 	stopping_ = true;
 	injectorCv_.notify_all();
 	if (injectorThread_.joinable())
 		injectorThread_.join();
-	// Joins the sequencer/render/OSC threads so no frame or MIDI
-	// callbacks fire after this object's members are destroyed.
-	oct_engine_stop();
+	// Joins this engine's sequencer/render/OSC threads so no frame or
+	// MIDI callback fires after teardown.
+	api_.engine_stop();
 }
 
-Engine::~Engine() {
+EngineInstance::~EngineInstance() {
+	// No-op for running instances (never destroyed); only reached when
+	// start() failed, in which case shutdown() sees started_ == false.
 	shutdown();
 }
 
-uint64_t Engine::mirVersion() {
+uint64_t EngineInstance::mirVersion() {
 	std::lock_guard<std::mutex> lock(mirMutex_);
 	return mirVersion_;
 }
 
-void Engine::copyMir(uint8_t out[170]) {
+void EngineInstance::copyMir(uint8_t out[170]) {
 	std::lock_guard<std::mutex> lock(mirMutex_);
 	std::memcpy(out, mir_, 170);
 }
 
-int Engine::drainMidi(RawMidiEvent* out, int max) {
+int EngineInstance::drainMidi(RawMidiEvent* out, int max) {
 	std::lock_guard<std::mutex> lock(midiMutex_);
 	int n = midiCount_ < max ? midiCount_ : max;
 	std::memcpy(out, midi_, n * sizeof(RawMidiEvent));
@@ -131,7 +216,7 @@ int Engine::drainMidi(RawMidiEvent* out, int max) {
 	return n;
 }
 
-void Engine::onFrame(const uint8_t* buf, int len) {
+void EngineInstance::onFrame(const uint8_t* buf, int len) {
 	if (len >= 20 && std::memcmp(buf, "/transport", 10) == 0) {
 		// "/transport" (11 bytes, padded to 12) + ",i" tag (4) + int32
 		const uint8_t* p = buf + 16;
@@ -154,7 +239,7 @@ void Engine::onFrame(const uint8_t* buf, int len) {
 	mirVersion_++;
 }
 
-void Engine::onMidi(int type, int val0, int val1, int val2) {
+void EngineInstance::onMidi(int type, int val0, int val1, int val2) {
 	std::lock_guard<std::mutex> lock(midiMutex_);
 	if (midiCount_ < 256) {
 		midi_[midiCount_].type = (uint8_t)type;
@@ -220,10 +305,6 @@ int oscClockSource(uint8_t* buf, int source) {
 	putI32(buf + pos, source);
 	pos += 4;
 	return pos;
-}
-
-void oscSend(const uint8_t* buf, int len) {
-	oct_send_osc(buf, len);
 }
 
 } // namespace octopus

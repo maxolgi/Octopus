@@ -21,17 +21,18 @@ OctopusModule::OctopusModule() {
 	configOutput(CLOCK_OUTPUT, "MIDI clock trigger (24 PPQN)");
 	configInput(CLOCK_INPUT, "External MIDI clock (set clock source to External)");
 
-	owner = engine().start();
+	engineInst = acquireEngine();
 }
 
 // Saving the Rack patch (or Rack's autosave on clean exit) persists the
 // engine state, so sequences survive without the panel button.
 void OctopusModule::onSave(const SaveEvent& e) {
-	if (engine().started())
-		oct_save_state(nullptr);
+	if (engineInst)
+		engineInst->saveState();
 }
 
-void OctopusModule::applyNote(int track, uint8_t note, uint8_t vel) {	if (track < 0 || track >= NUM_TRACKS)
+void OctopusModule::applyNote(int track, uint8_t note, uint8_t vel) {
+	if (track < 0 || track >= NUM_TRACKS)
 		return;
 	if (vel > 0) {
 		pitch_[track] = note / 12.f;
@@ -47,17 +48,17 @@ void OctopusModule::process(const ProcessArgs& args) {
 	// CLOCK input: rising edge queues a pulse for the injector thread
 	// (the engine call takes the scheduler lock — not from the audio
 	// thread). The engine ignores pulses unless clock source is EXT.
-	if (inputs[CLOCK_INPUT].isConnected()) {
+	if (engineInst && inputs[CLOCK_INPUT].isConnected()) {
 		if (clockInput_.process(inputs[CLOCK_INPUT].getVoltage()))
-			engine().queueClockPulse();
+			engineInst->queueClockPulse();
 	}
 
-	if (owner) {
+	if (engineInst) {
 		int trackCh[NUM_TRACKS];
-		engine().trackChannels(trackCh);
+		engineInst->trackChannels(trackCh);
 
 		RawMidiEvent ev[64];
-		int n = engine().drainMidi(ev, 64);
+		int n = engineInst->drainMidi(ev, 64);
 		for (int i = 0; i < n; i++) {
 			const RawMidiEvent& e = ev[i];
 			switch (e.type) {
@@ -97,10 +98,12 @@ OctopusModuleWidget::OctopusModuleWidget(OctopusModule* module) {
 	box.size = math::Vec(PANEL_W, PANEL_H);
 
 	// Panel: framebuffer wrapper (MIR-driven redraws) + custom surface.
+	EngineInstance* engine = module ? module->engineInst : NULL;
 	auto* fb = new MirFramebuffer();
+	fb->engine_ = engine;
 	fb->box.pos = math::Vec(0, 0);
 	fb->box.size = box.size;
-	auto* surface = new SurfaceWidget(module ? module->owner : false);
+	auto* surface = new SurfaceWidget(engine);
 	surface->box.pos = math::Vec(0, 0);
 	surface->box.size = box.size;
 	fb->addChild(surface);
@@ -127,25 +130,29 @@ void OctopusModuleWidget::appendContextMenu(ui::Menu* menu) {
 	OctopusModule* m = dynamic_cast<OctopusModule*>(module);
 	if (!m)
 		return;
+	EngineInstance* e = m->engineInst;
+
 	menu->addChild(createMenuLabel("Octopus engine"));
-	if (!m->owner)
-		menu->addChild(createMenuLabel("Engine owned by another Octopus module"));
-	menu->addChild(createMenuLabel("State: " + rack::asset::userDir + "/octopus_state.bin"));
+	if (!e) {
+		menu->addChild(createMenuLabel("No free engine slot — restart Rack"));
+		return;
+	}
+	menu->addChild(createMenuLabel("State: " + e->statePath()));
 
 	// Clock source: internal free-run or external (CLK IN pulses).
-	int source = oct_clock_source();
+	int source = e->clockSource();
 	menu->addChild(createMenuLabel("Clock source"));
 	menu->addChild(createMenuItem("Internal (tempo)", CHECKMARK(source == 1), [=]() {
 		uint8_t buf[64];
-		oscSend(buf, oscClockSource(buf, 1));
+		e->send(buf, oscClockSource(buf, 1));
 	}));
 	menu->addChild(createMenuItem("External (CLK IN)", CHECKMARK(source == 2), [=]() {
 		uint8_t buf[64];
-		oscSend(buf, oscClockSource(buf, 2));
+		e->send(buf, oscClockSource(buf, 2));
 	}));
 
 	menu->addChild(createMenuItem("Save engine state", "", [=]() {
-		oct_save_state(nullptr);
+		e->saveState();
 	}));
 }
 

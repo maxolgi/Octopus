@@ -320,8 +320,8 @@ void SurfaceWidget::buildTables() {
 	rotaries_.push_back({0, "TPO", math::Vec(TPO_X, TPO_Y)});
 }
 
-SurfaceWidget::SurfaceWidget(bool owner)
-    : owner_(owner) {
+SurfaceWidget::SurfaceWidget(EngineInstance* engine)
+    : engine_(engine) {
 	std::memset(mir_, 0, sizeof(mir_));
 	buildTables();
 }
@@ -331,18 +331,20 @@ SurfaceWidget::SurfaceWidget(bool owner)
 // ============================================================
 
 void MirFramebuffer::step() {
-	if (engine().mirVersion() != drawn_) {
-		drawn_ = engine().mirVersion();
+	if (engine_ && engine_->mirVersion() != drawn_) {
+		drawn_ = engine_->mirVersion();
 		dirty = true;
 	}
 	FramebufferWidget::step();
 }
 
 void SurfaceWidget::step() {
-	uint64_t v = engine().mirVersion();
-	if (v != mirVersion_) {
-		engine().copyMir(mir_);
-		mirVersion_ = v;
+	if (engine_) {
+		uint64_t v = engine_->mirVersion();
+		if (v != mirVersion_) {
+			engine_->copyMir(mir_);
+			mirVersion_ = v;
+		}
 	}
 	OpaqueWidget::step();
 }
@@ -352,13 +354,17 @@ void SurfaceWidget::step() {
 // ============================================================
 
 void SurfaceWidget::sendKey(int key, int press) {
+	if (!engine_)
+		return;
 	uint8_t buf[64];
-	oscSend(buf, oscKey(buf, key, press));
+	engine_->send(buf, oscKey(buf, key, press));
 }
 
 void SurfaceWidget::sendRotary(int index, int dir) {
+	if (!engine_)
+		return;
 	uint8_t buf[64];
-	oscSend(buf, oscRotary(buf, index, dir));
+	engine_->send(buf, oscRotary(buf, index, dir));
 	// Visual feedback: the nut turns 20° per detent, like the web GUI
 	for (RotaryDef& r : rotaries_) {
 		if (r.index == index)
@@ -541,10 +547,10 @@ void SurfaceWidget::drawBackground(NVGcontext* vg) {
 
 	drawText(vg, 10, 20, 18, "OCTOPUS", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
-	// Only the first module instance runs the engine; later ones are
-	// extra control surfaces with inactive outputs — say so.
-	if (!owner_) {
-		drawText(vg, PANEL_W - 10, 22, 9, "engine owned by another module", PANEL_FG, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+	// All engine slots taken: outputs are dead until Rack restarts
+	// (slots are never freed — the engine is one-shot per instance).
+	if (!engine_) {
+		drawText(vg, PANEL_W - 10, 22, 9, "no free engine slot — restart Rack", PANEL_FG, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
 	}
 }
 
@@ -635,7 +641,7 @@ void SurfaceWidget::drawCircle(NVGcontext* vg) {
 
 void SurfaceWidget::drawBottomBar(NVGcontext* vg) {
 	// RUN indicator
-	int run = engine().runBit();
+	int run = engine_ ? engine_->runBit() : 0;
 	drawLed(vg, math::Vec(210.f, 354.f), 6.f, run ? 2 : 0);
 	drawText(vg, 222.f, 354.f, 8, run ? "RUN" : "STOP", PANEL_FG, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
