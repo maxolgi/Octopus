@@ -207,12 +207,14 @@ void EngineInstance::copyMir(uint8_t out[170]) {
 }
 
 int EngineInstance::drainMidi(RawMidiEvent* out, int max) {
-	std::lock_guard<std::mutex> lock(midiMutex_);
+	// Never block the audio thread behind a sequencer callback.
+	if (!midiMutex_.try_lock()) return 0;
 	int n = midiCount_ < max ? midiCount_ : max;
 	std::memcpy(out, midi_, n * sizeof(RawMidiEvent));
 	midiCount_ -= n;
 	if (midiCount_ > 0)
 		std::memmove(midi_, midi_ + n, midiCount_ * sizeof(RawMidiEvent));
+	midiMutex_.unlock();
 	return n;
 }
 
