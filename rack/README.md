@@ -76,11 +76,12 @@ stops and unloads its engine and releases the slot for a new instance; a
 - The sequencer **free-runs on its own clock** (tempo via TPO rotary /
   OSC) or follows `CLK IN` in External clock-source mode; it is never
   slaved to the Rack audio engine's transport.
-- CV events are delivered at block granularity — jitter up to one audio
-  buffer (a few ms). The `CLK OUT` train inherits this plus the engine
-  sequencer thread's own jitter: without `SCHED_FIFO` (usually denied
-  to desktop apps) the engine's clock bytes are best-effort, and two
-  clocks landing in the same audio block merge into one output pulse.
+- CV events are applied on the next Rack sample after they arrive; the
+  audio thread never waits on the engine event-queue mutex. Engine
+  sequencer jitter and callback queue latency remain. The `CLK OUT` train
+  inherits the sequencer thread's jitter: without `SCHED_FIFO` (usually
+  denied to desktop apps) clock bytes are best-effort, and two clocks
+  landing in the same sample merge into one output pulse.
 - OSC UDP port **8000** listens only for the first active instance (slot 1):
   external control surfaces and `tests/test_osc.py` drive instance 1.
   Later slots have no UDP listener.
