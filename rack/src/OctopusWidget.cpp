@@ -34,7 +34,7 @@ static const float CIRCLE_CY = 175.f;
 static const float R_OUT = 130.f;
 static const float R_IN = 78.f;
 
-static const float R_ARC = 156.f;  // chord-arc radius (outside the outer ring)
+static const float R_ARC = 165.f;  // chord-arc radius (outside the outer ring)
 
 static const float TPO_X = 1020.f;
 static const float TPO_Y = 50.f;
@@ -296,11 +296,11 @@ void SurfaceWidget::buildTables() {
 		keys_.push_back(b);
 	}
 
-	// Side bow (chords): arc ring concentric with the circle, outside the
-	// outer ring, sweeping the bottom-right quadrant — ALN under STP,
-	// then C0..C6 toward 3 o'clock
+	// Side bow (chords): tight arc concentric with the circle, outside the
+	// outer ring — starts lower under STP, sweeps up to the TPO key's
+	// radial line (slot 10, 112.5°)
 	for (int i = 0; i < 8; i++) {
-		float a = (180.f - i * (90.f / 7.f)) * M_PI / 180.f;
+		float a = (180.f - i * (67.5f / 7.f)) * M_PI / 180.f;
 		math::Vec c(CIRCLE_CX + R_ARC * std::sin(a), CIRCLE_CY - R_ARC * std::cos(a));
 		KeyButton b;
 		b.key = CHORDS[i].key;
