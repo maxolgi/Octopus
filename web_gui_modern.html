@@ -790,7 +790,8 @@ document.addEventListener('mouseup',()=>{
 const heldKeys = new Map();
 
 function bindKey(el, key){
-  if(!el) return;
+  if(!el || el.dataset.bound) return;
+  el.dataset.bound='1';
   el.addEventListener('contextmenu',e=>e.preventDefault());
   el.addEventListener('mousedown',(e)=>{
     if(e.ctrlKey||e.metaKey||e.button===2){
