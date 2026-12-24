@@ -95,13 +95,13 @@ static const CircleKey CHORDS[8] = {
 
 static const NVGcolor PANEL_BG = color::WHITE;
 static const NVGcolor PANEL_EDGE = {0.16f, 0.15f, 0.13f, 1.f};
-static const NVGcolor BTN_BG = {0.20f, 0.19f, 0.17f, 1.f};
-static const NVGcolor BTN_EDGE = {0.08f, 0.07f, 0.06f, 1.f};
+static const NVGcolor BTN_BG = {0.80f, 0.80f, 0.80f, 1.f};   // knob-body gray
+static const NVGcolor BTN_EDGE = {0.53f, 0.53f, 0.53f, 1.f}; // knob rim gray
 static const NVGcolor LED_OFF = {0.10f, 0.09f, 0.08f, 1.f};
 static const NVGcolor LED_RED = {0.88f, 0.19f, 0.19f, 1.f};
 static const NVGcolor LED_GREEN = {0.19f, 0.72f, 0.19f, 1.f};
 static const NVGcolor LED_YELLOW = {0.88f, 0.75f, 0.19f, 1.f};
-static const NVGcolor LABEL_FG = {0.78f, 0.77f, 0.74f, 1.f};
+static const NVGcolor LABEL_FG = {0.f, 0.f, 0.f, 1.f};
 static const NVGcolor PANEL_FG = {0.26f, 0.25f, 0.23f, 1.f};
 
 // --- font ---
