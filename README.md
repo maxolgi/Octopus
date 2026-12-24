@@ -150,7 +150,9 @@ require a rebuild; `web_gui.py` reads it from disk.
 
 ## Persistence
 
-State auto-saves on exit to `octopus_state.bin` and auto-loads on startup.
+State auto-loads on startup from `octopus_state.bin`. It saves on exit only with
+`--autosave` or the GUI's Save state on exit option; explicit `/save`, GRID+PGM,
+and Rack patch save are separate paths.
 Uses the firmware's PersistentV2 serialization format (PersPageExport/Import).
 
 ## Testing
