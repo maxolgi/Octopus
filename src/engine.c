@@ -258,9 +258,20 @@ void save_state(const char *filepath) {
 
 int g_oct_state_loaded = 0;
 
+static void assign_loaded_track_pointers(void) {
+    unsigned int p, row;
+    for (p = 0; p < MAX_NROF_PAGES; p++) {
+        for (row = 0; row < MATRIX_NROF_ROWS; row++) {
+            Page_repository[p].Track[row] =
+                &Track_repository[row + p * MATRIX_NROF_ROWS];
+        }
+    }
+}
+
 static void load_state(const char *filepath) {
     FILE *f = fopen(filepath, "rb");
-    if (!f) return;    extern void PersPageImport(const card8*, size_t, Pagestruct*);
+    if (!f) return;
+    extern void PersPageImport(const card8*, size_t, Pagestruct*);
     extern void PersGridImport(const card8*, size_t);
 
     char tag[4];
@@ -269,26 +280,50 @@ static void load_state(const char *filepath) {
 
     while (fread(tag, 1, 4, f) == 4 && fread(&sz, 4, 1, f) == 1) {
         card8 buf[65536];
-        if (sz > sizeof(buf)) break;
+        PersistentHeaderTp *header;
+        if (sz > sizeof(buf) || sz < sizeof(PersistentHeaderTp)) break;
         if (fread(buf, 1, sz, f) != sz) break;
+        header = (PersistentHeaderTp *)buf;
 
         if (memcmp(tag, "GRID", 4) == 0) {
+            if (header->version == 1) {
+                if (sz < sizeof(GridPersistentV1)) break;
+            } else if (header->version == 2) {
+                if (sz < sizeof(GridPersistentV2)) break;
+            } else {
+                break;
+            }
             PersGridImport(buf, sz);
+            if (GRID_CURSOR >= MAX_NROF_PAGES) {
+                fprintf(stderr, "engine: invalid grid cursor in state; using page 0\n");
+                GRID_CURSOR = 0;
+            }
             grid_loaded = 1;
         } else if (memcmp(tag, "PAGE", 4) == 0) {
-            PagePersistentV2 *pp = (PagePersistentV2 *)buf;
-            if (pp->pageNdx < MAX_NROF_PAGES) {
-                PersPageImport(buf, sz, &Page_repository[pp->pageNdx]);
-                pages_loaded++;
+            if (header->version == 1) {
+                PagePersistentV1 *pp = (PagePersistentV1 *)buf;
+                if (sz < sizeof(PagePersistentV1)) break;
+                if (pp->pageNdx < MAX_NROF_PAGES) {
+                    PersPageImport(buf, sz, &Page_repository[pp->pageNdx]);
+                    pages_loaded++;
+                }
+            } else if (header->version == 2) {
+                PagePersistentV2 *pp = (PagePersistentV2 *)buf;
+                if (sz < sizeof(PagePersistentV2)) break;
+                if (pp->pageNdx < MAX_NROF_PAGES) {
+                    PersPageImport(buf, sz, &Page_repository[pp->pageNdx]);
+                    pages_loaded++;
+                }
+            } else {
+                break;
             }
         }
     }
 
-    /* Re-assign Step and Track pointers */
+    /* Reassign pointers without resetting imported track attributes. */
     extern void Page_repository_assign_Steps(void);
-    extern void Page_repository_assign_Tracks(void);
     Page_repository_assign_Steps();
-    Page_repository_assign_Tracks();
+    assign_loaded_track_pointers();
 
     fclose(f);
     fprintf(stderr, "engine: state loaded (%d pages, grid=%d)\n", pages_loaded, grid_loaded);
