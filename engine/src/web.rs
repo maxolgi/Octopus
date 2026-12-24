@@ -19,6 +19,7 @@ use crate::Engine;
 
 const HTML_OCTOPUS: &str = include_str!("../../web_gui.html");
 const HTML_MODERN: &str = include_str!("../../web_gui_modern.html");
+const HTML_NEMO: &str = include_str!("../../web_gui_nemo.html");
 
 // ============================================================
 // OSC pack / unpack
@@ -151,7 +152,12 @@ fn osc_unpack(data: &[u8]) -> (String, Vec<Value>) {
 // HTTP server
 // ============================================================
 
-async fn handle_http(mut stream: TcpStream, html: Arc<&str>, modern_html: Arc<&str>) {
+async fn handle_http(
+    mut stream: TcpStream,
+    html: Arc<&str>,
+    modern_html: Arc<&str>,
+    nemo_html: Arc<&str>,
+) {
     let mut buf = [0u8; 2048];
     let n = match stream.read(&mut buf).await {
         Ok(n) if n > 0 => n,
@@ -167,6 +173,8 @@ async fn handle_http(mut stream: TcpStream, html: Arc<&str>, modern_html: Arc<&s
 
     let content = if path == "/modern" || path == "/modern/" {
         Some(&**modern_html)
+    } else if path == "/nemo" || path == "/nemo/" {
+        Some(&**nemo_html)
     } else if path == "/" || path == "/index.html" {
         Some(&**html)
     } else {
@@ -308,6 +316,7 @@ impl WebServer {
 
         let html = Arc::new(HTML_OCTOPUS);
         let modern_html = Arc::new(HTML_MODERN);
+        let nemo_html = Arc::new(HTML_NEMO);
         let (tx, _) = broadcast::channel::<String>(256);
         let frames = crate::take_frame_receiver();
 
@@ -315,12 +324,14 @@ impl WebServer {
         {
             let html = html.clone();
             let modern = modern_html.clone();
+            let nemo = nemo_html.clone();
             runtime.spawn(async move {
                 loop {
                     if let Ok((stream, _)) = http_listener.accept().await {
                         let html = html.clone();
                         let modern = modern.clone();
-                        tokio::spawn(handle_http(stream, html, modern));
+                        let nemo = nemo.clone();
+                        tokio::spawn(handle_http(stream, html, modern, nemo));
                     }
                 }
             });

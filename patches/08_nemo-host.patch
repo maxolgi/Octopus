@@ -1,0 +1,187 @@
+diff --git a/NEMO_OS/_NEMO_Viewer/NEMO_show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h b/NEMO_OS/_NEMO_Viewer/NEMO_show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h
+index a79905e..5140568 100644
+--- a/NEMO_OS/_NEMO_Viewer/NEMO_show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h
++++ b/NEMO_OS/_NEMO_Viewer/NEMO_show_MATRIX__EXTENDED_ATTRIBUTE_VALUES.h
+@@ -187,60 +187,47 @@
+ 					break;
+ #ifdef FEATURE_ENABLE_KEYBOARD_TRANSPOSE
+ 				case NEMO_ATTR_MIDITCH:
+-					if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] == 0 ){
++					if ( target_page->Track[i]->attr_STATUS == 0 ){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS+1
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS+1,
+ 							0,	MIR_RED );
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS+1
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS+1,
+ 							0,	MIR_BLINK );
+ 					}
+ 
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 16 ){
++					else if ( target_page->Track[i]->attr_STATUS <= 16 ){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS,
+ 							0,	MIR_GREEN );
+ 					}
+ 
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 32 ){
++					else if ( target_page->Track[i]->attr_STATUS <= 32 ){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-16
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-16,
+ 							0,	MIR_RED );
+ 					}
+ 
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 48 ){
++					else if ( target_page->Track[i]->attr_STATUS <= 48 ){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-32
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-32,
+ 							i,	MIR_GREEN );
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-32
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-32,
+ 							0,	MIR_BLINK );
+ 					}
+ 
+-					else if ( 	target_page->Track[i]->attr_STATUS
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH] <= 64 ){
++					else if ( target_page->Track[i]->attr_STATUS <= 64 ){
+ 
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-32
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-48,
+ 							i,	MIR_RED );
+ 						MIR_point_numeric(
+-							target_page->Track[i]->attr_STATUS-32
+-							+ target_page->Track[i]->event_offset[ATTR_MIDITCH],
++							target_page->Track[i]->attr_STATUS-48,
+ 							i,	MIR_BLINK );
+ 					}
+ 					break;
+diff --git a/NEMO_OS/_NEMO_Viewer/NEMO_show_hwdriver.h b/NEMO_OS/_NEMO_Viewer/NEMO_show_hwdriver.h
+index b4f4cce..26df4b0 100644
+--- a/NEMO_OS/_NEMO_Viewer/NEMO_show_hwdriver.h
++++ b/NEMO_OS/_NEMO_Viewer/NEMO_show_hwdriver.h
+@@ -32,6 +32,7 @@
+ //
+ // Main VIEWER Function: Shows the content of the MIR
+ 
++#if !defined(__linux__) && !defined(_WIN32)
+ void VIEWER_show_MIR(){
+ 
+ 	// Displays the VIEWER page on the Panel
+@@ -139,6 +140,7 @@ void VIEWER_show_MIR(){
+ 		cyg_mutex_unlock ( &mutex_data_port );
+ 	}
+ }
++#endif
+ 
+ 
+ 
+diff --git a/NEMO_OS/_NEMO_exe_keys/NEMO_key__master.h b/NEMO_OS/_NEMO_exe_keys/NEMO_key__master.h
+index 4840d9e..61a7d1d 100644
+--- a/NEMO_OS/_NEMO_exe_keys/NEMO_key__master.h
++++ b/NEMO_OS/_NEMO_exe_keys/NEMO_key__master.h
+@@ -30,7 +30,11 @@
+  * genoQs Machines, 07.11.2004
+  */
+ 
++#if defined(__linux__) || defined(_WIN32)
++#include HEADER(_OCT_objects/Runtime.h)
++#else
+ #include "../../../genoqs-sources/OCT_OS/_OCT_objects/Runtime.h"
++#endif
+ extern void CheckAndShowBadThreads( unsigned char flag );
+ extern void key_ScaleSelector_mini_functions( unsigned int keyNdx, Pagestruct* target_page );
+ extern void key_ScaleSelector_functions( unsigned int keyNdx, Pagestruct* target_page );
+diff --git a/NEMO_OS/_NEMO_exe_rots/NEMO_rot_SCALE.h b/NEMO_OS/_NEMO_exe_rots/NEMO_rot_SCALE.h
+index a4dadcf..8007814 100644
+--- a/NEMO_OS/_NEMO_exe_rots/NEMO_rot_SCALE.h
++++ b/NEMO_OS/_NEMO_exe_rots/NEMO_rot_SCALE.h
+@@ -64,11 +64,10 @@ void rot_exe_SCALE( 	Pagestruct* target_page,
+ 			cyg_alarm_initialize(	alarm_hdl,
+ 									cyg_current_time() + TIMEOUT_VALUE,
+ 									0 );
+-			target_page->Track[9]->event_offset[ATTR_MIDITCH] = 0;
+ 			target_page->editAttribute	= NEMO_ATTR_MIDICH;
+ 			modify_parameter
+-				(&target_page->Track[9]->attr_MCH,
+-					TRACK_MIN_MIDICH, TRACK_MAX_MIDICH, direction, ON, FIXED);
++				(&target_page->Track[9]->attr_STATUS,
++					TRACK_MIN_MIDITCH, TRACK_MAX_MIDITCH, direction, ON, FIXED);
+ 			break;
+ 		#endif	
+ 	}
+diff --git a/NEMO_OS/_NEMO_exe_rots/NEMO_rot_editorblock.h b/NEMO_OS/_NEMO_exe_rots/NEMO_rot_editorblock.h
+index bfbd4e5..660a5f0 100644
+--- a/NEMO_OS/_NEMO_exe_rots/NEMO_rot_editorblock.h
++++ b/NEMO_OS/_NEMO_exe_rots/NEMO_rot_editorblock.h
+@@ -222,9 +222,7 @@ void rot_exe_MIX2EDIT	( 	unsigned char rotNdx,
+ 				for (i=0; i< 10; i++) {
+ 					if ((1<<i) & (target_page->trackSelection)) {
+ 
+-						target_page->Track[i]->event_offset[ATTR_MIDITCH] = 0;
+-
+-						modify_parameter
++							modify_parameter
+ 							(&target_page->Track[i]->attr_STATUS,
+ 								TRACK_MIN_MIDITCH, TRACK_MAX_MIDITCH, direction, quickturn, FIXED);
+ 					}
+diff --git a/NEMO_OS/_NEMO_global/NEMO_includes-declarations.h b/NEMO_OS/_NEMO_global/NEMO_includes-declarations.h
+index 47b43f5..685f1b4 100644
+--- a/NEMO_OS/_NEMO_global/NEMO_includes-declarations.h
++++ b/NEMO_OS/_NEMO_global/NEMO_includes-declarations.h
+@@ -34,14 +34,18 @@
+ //
+ #include <stdio.h>
+ #include <stdlib.h>
+-#include <cyg/infra/diag.h> // needed for d_iag_printf()
+ 
+ //
+ // PLATFORM SPECIFIC INCLUDE FILES
+ //
++#if defined(__linux__) || defined(_WIN32)
++#include "hal_linux.h"
++#else
++#include <cyg/infra/diag.h> // needed for d_iag_printf()
+ #include <cyg/kernel/kapi.h>
+ #include <cyg/hal/hal_io.h>
+ #include <cyg/io/flash.h>
++#endif
+ 
+ #include HEADER(_OCT_global/sts.h)
+ #include HEADER(_OCT_global/types-general.h)
+diff --git a/NEMO_OS/_NEMO_interrupts/NEMO_Intr_KEY_functions.h b/NEMO_OS/_NEMO_interrupts/NEMO_Intr_KEY_functions.h
+index df41a24..8417f10 100644
+--- a/NEMO_OS/_NEMO_interrupts/NEMO_Intr_KEY_functions.h
++++ b/NEMO_OS/_NEMO_interrupts/NEMO_Intr_KEY_functions.h
+@@ -376,10 +376,7 @@ unsigned int NEMO_computeKeyNdx (	unsigned char reg,
+ // init the MIR fields to all 0;
+ void initMIR() {
+ 	
+-	// unsigned char MIR [2][17][3];
+-	// MIR[side][ndx][color]
+-	// 204 = 2 x 17 x 3
+-	memset( MIR, 0, 204);
++	memset( MIR, 0, sizeof(MIR));
+ 
+ }
+ 

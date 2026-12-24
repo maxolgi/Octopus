@@ -146,9 +146,9 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-The HTML control surface (`web_gui.html`, `/modern` → `web_gui_modern.html`)
-is the same everywhere — the Rust hosts embed it at compile time, so changes
-require a rebuild; `web_gui.py` reads it from disk.
+The HTML control surfaces (`web_gui.html`, `/modern` → `web_gui_modern.html`,
+and `/nemo` → `web_gui_nemo.html`) are embedded by the Rust hosts at compile
+time, so changes require a rebuild; `web_gui.py` reads them from disk.
 
 ## Persistence
 
@@ -174,12 +174,13 @@ python3 tests/test_phase4.py
 ```bash
 make            # Octopus (10 tracks × 16 steps)
 make NEMO=1     # Nemo (8 visible tracks, Cadence, Wilson windowing)
+NEMO=1 cargo build --release  # hosted Nemo engine + /nemo web surface
 make clean
 ```
 
 ## Modifications to Original Firmware
 
-20 files modified in the `firmware/` submodule (all minimal, guarded by `#ifdef`). Split across two patch files:
+The port applies small, guarded firmware patches from `patches/01`–`09`.
 
 ### Core port — `patches/01`–`05`
 
@@ -201,6 +202,13 @@ make clean
 - `key_PAGE_sel_NONE_BIRDSEYE.h`, `key_PAGE_sel_STEP.h`, `key_PAGE_sel_TRACK.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
 - `Intr_KEY_GRID.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
 - `play_functions.h`, `play_play.h` — minor whitespace
+
+### Host and Nemo fixes — `patches/07`–`09`
+
+- `07` — keyboard transpose no longer indexes beyond the 16-element event arrays.
+- `08` — hosted Nemo includes, hardware-driver guards, transpose display fixes,
+  and size-based MIR clearing.
+- `09` — MIR initialization covers all five color planes on every platform.
 
 Patches are stored in `patches/`. See `scripts/setup-firmware.sh` for fork setup.
 

@@ -7,7 +7,12 @@
  */
 
 /* Pull in the entire firmware — same include chain as original main.c. */
+#ifdef NEMO
+#define HEADER(FILE) <FILE>
+#include "_NEMO_global/NEMO_includes.h"
+#else
 #include "_OCT_global/includes.h"
+#endif
 #include "_OCT_global/flash-block.h"
 #include "_OCT_objects/PersistentV2.h"
 
