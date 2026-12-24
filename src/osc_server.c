@@ -11,6 +11,7 @@
 
 #include "hal_linux.h"
 #include "engine_api.h"
+#include <limits.h>
 #ifndef _WIN32
 #include <signal.h>
 #include <sys/socket.h>
@@ -40,13 +41,19 @@ static int osc_padded(int len) {
 
 /* Read a 4-byte big-endian int32 from buffer */
 static int osc_read_int32(const unsigned char *buf) {
-    return (buf[0] << 24) | (buf[1] << 16) | (buf[2] << 8) | buf[3];
+    unsigned int value;
+    value = ((unsigned int)buf[0] << 24) | ((unsigned int)buf[1] << 16)
+          | ((unsigned int)buf[2] << 8) | (unsigned int)buf[3];
+    return (int)value;
 }
 
 /* Read a 4-byte big-endian float32 from buffer */
 static float osc_read_float32(const unsigned char *buf) {
     union { int i; float f; } u;
-    u.i = (buf[0] << 24) | (buf[1] << 16) | (buf[2] << 8) | buf[3];
+    unsigned int value;
+    value = ((unsigned int)buf[0] << 24) | ((unsigned int)buf[1] << 16)
+          | ((unsigned int)buf[2] << 8) | (unsigned int)buf[3];
+    u.i = (int)value;
     return u.f;
 }
 
@@ -60,64 +67,89 @@ typedef struct {
     char sargs[8][256];
 } osc_message_t;
 
+/* Copy an OSC string only after finding its terminator in the packet. */
+static int osc_copy_string(const unsigned char *data, int len, char *dest,
+                           int capacity, int *string_len) {
+    int i;
+    int limit;
+
+    if (len < 0 || capacity <= 0) return -1;
+    limit = len < capacity ? len : capacity;
+    for (i = 0; i < limit; i++) {
+        if (data[i] == '\0') break;
+    }
+    if (i == limit) return -1;
+
+    memcpy(dest, data, i);
+    dest[i] = '\0';
+    *string_len = i;
+    return 0;
+}
+
 /* Parse a raw UDP packet into an OSC message.
  * Returns 0 on success, -1 on error. */
 static int osc_parse(const unsigned char *data, int len, osc_message_t *msg) {
-    int pos = 0;
+    int pos;
     int i;
+    int addr_len;
+    int type_len;
+    int type_end;
+
+    if (!data || !msg || len <= 0) return -1;
+    memset(msg, 0, sizeof(*msg));
 
     /* Read address string */
-    int addr_len = strlen((const char *)data);
-    if (addr_len >= sizeof(msg->address) || addr_len >= len) return -1;
-    strcpy(msg->address, (const char *)data);
+    if (osc_copy_string(data, len, msg->address, sizeof(msg->address),
+                        &addr_len) < 0) return -1;
     pos = osc_padded(addr_len + 1);
-
     if (pos >= len) return -1;
 
     /* Read type tag string (must start with ',') */
     if (data[pos] != ',') return -1;
-    int type_len = strlen((const char *)(data + pos));
-    if (type_len >= sizeof(msg->types)) return -1;
-    strcpy(msg->types, (const char *)(data + pos));
-    pos += osc_padded(type_len + 1);
-
-    if (pos > len) return -1;
+    if (osc_copy_string(data + pos, len - pos, msg->types,
+                        sizeof(msg->types), &type_len) < 0) return -1;
+    type_end = pos + osc_padded(type_len + 1);
+    if (type_end > len) return -1;
+    pos = type_end;
 
     /* Parse arguments */
-    msg->nargs = 0;
-    for (i = 1; i < type_len && msg->nargs < 8; i++) {
+    if (type_len - 1 > 8) return -1;
+    for (i = 1; i < type_len; i++) {
         char t = msg->types[i];
-        if (pos + 4 > len && t != 's') return -1;
+        int slen;
+        int string_end;
 
+        if (pos > len) return -1;
         switch (t) {
             case 'i':
+                if (len - pos < 4) return -1;
                 msg->iargs[msg->nargs] = osc_read_int32(data + pos);
                 msg->fargs[msg->nargs] = 0;
                 msg->nargs++;
                 pos += 4;
                 break;
             case 'f':
+                if (len - pos < 4) return -1;
                 msg->fargs[msg->nargs] = osc_read_float32(data + pos);
                 msg->iargs[msg->nargs] = 0;
                 msg->nargs++;
                 pos += 4;
                 break;
-            case 's': {
-                int slen = strlen((const char *)(data + pos));                if (pos + slen >= len) return -1;
-                strncpy(msg->sargs[msg->nargs], (const char *)(data + pos), 255);
-                msg->sargs[msg->nargs][255] = '\0';
+            case 's':
+                if (osc_copy_string(data + pos, len - pos,
+                                    msg->sargs[msg->nargs],
+                                    sizeof(msg->sargs[msg->nargs]), &slen) < 0)
+                    return -1;
+                string_end = pos + osc_padded(slen + 1);
+                if (string_end > len) return -1;
                 msg->iargs[msg->nargs] = 0;
                 msg->fargs[msg->nargs] = 0;
                 msg->nargs++;
-                pos += osc_padded(slen + 1);
+                pos = string_end;
                 break;
-            }
             default:
-                /* Skip unsupported types */
-                msg->nargs++;
-                break;
+                return -1;
         }
-        if (pos > len) break;
     }
 
     return 0;
@@ -174,6 +206,8 @@ extern void Octopus_recall_flash(void);
 
 #define KEY_PRESS   1
 #define KEY_RELEASE 0
+#define OSC_KEY_COUNT    261
+#define OSC_ROTARY_COUNT 21
 
 static volatile int osc_running = 0;
 static int osc_sockfd = -1;
@@ -181,15 +215,38 @@ static pthread_t osc_thread;
 
 /* Simple helpers to get args */
 static int osc_arg_int(const osc_message_t *msg, int idx, int def) {
-    if (idx >= msg->nargs) return def;
-    char t = msg->types[idx + 1]; /* +1 because types[0] is ',' */
+    char t;
+    if (idx < 0 || idx >= msg->nargs) return def;
+    t = msg->types[idx + 1]; /* +1 because types[0] is ',' */
     if (t == 'i') return msg->iargs[idx];
-    if (t == 'f') return (int)msg->fargs[idx];
+    if (t == 'f') {
+        double value = (double)msg->fargs[idx];
+        if (value != value || value > (double)INT_MAX
+            || value < (double)INT_MIN) return def;
+        return (int)value;
+    }
     return def;
 }
 
+static int osc_arg_index(const osc_message_t *msg, int idx) {
+    char t;
+    double value;
+
+    if (idx < 0 || idx >= msg->nargs) return -1;
+    t = msg->types[idx + 1];
+    if (t == 'i') return msg->iargs[idx];
+    if (t != 'f') return -1;
+
+    value = (double)msg->fargs[idx];
+    if (value != value || value < (double)INT_MIN
+        || value > (double)INT_MAX) return -1;
+    if (value != (double)(int)value) return -1;
+    return (int)value;
+}
+
 static const char *osc_arg_string(const osc_message_t *msg, int idx, const char *def) {
-    if (idx >= msg->nargs) return def;
+    if (idx < 0 || idx >= msg->nargs) return def;
+    if (msg->types[idx + 1] != 's') return def;
     return msg->sargs[idx];
 }
 
@@ -274,6 +331,8 @@ static int lookup_name(const name_entry_t *table, const char *name) {
 #define OSC_INTERACTIVE    1
 
 static void handle_key_press(int keyNdx, int press) {
+    if (keyNdx < 0 || keyNdx >= OSC_KEY_COUNT) return;
+
     if (press) {
         G_pressed_keys[keyNdx] = keyNdx;
         G_key_pressed = 1;
@@ -310,6 +369,12 @@ static void handle_key_press(int keyNdx, int press) {
     }
 }
 
+static void handle_rotary(int rotNdx, int dir) {
+    if (rotNdx < 0 || rotNdx >= OSC_ROTARY_COUNT) return;
+    if (dir != 1 && dir != 2) return;
+    executeRot((rotNdx << 2) | dir);
+}
+
 /* Dispatch a parsed OSC message to the appropriate firmware function */
 static void osc_dispatch(const osc_message_t *msg) {
     /* /key/<NAME> <press> — name-based key press */
@@ -326,13 +391,13 @@ static void osc_dispatch(const osc_message_t *msg) {
         int rotNdx = lookup_name(rot_name_table, msg->address + 8);
         if (rotNdx < 0) return;
         int dir = osc_arg_int(msg, 0, 2);
-        executeRot((rotNdx << 2) | dir);
+        handle_rotary(rotNdx, dir);
         return;
     }
 
     /* /key <index> <press|release> */
     if (strcmp(msg->address, "/key") == 0) {
-        int keyNdx = osc_arg_int(msg, 0, 0);
+        int keyNdx = osc_arg_index(msg, 0);
         int press = osc_arg_int(msg, 1, 1);
         handle_key_press(keyNdx, press);
         return;
@@ -340,9 +405,9 @@ static void osc_dispatch(const osc_message_t *msg) {
 
     /* /octopus/rotary <rotNdx> <INC=2|DEC=1> */
     if (strcmp(msg->address, "/rotary") == 0) {
-        int rotNdx = osc_arg_int(msg, 0, 0);
+        int rotNdx = osc_arg_index(msg, 0);
         int dir = osc_arg_int(msg, 1, 2);
-        executeRot((rotNdx << 2) | dir);
+        handle_rotary(rotNdx, dir);
         return;
     }
 
