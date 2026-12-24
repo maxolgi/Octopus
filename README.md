@@ -202,4 +202,12 @@ Patches are stored in `patches/`. See `scripts/setup-firmware.sh` for fork setup
 
 ## License
 
-GPL v2 (inherited from the original Octopus_OS firmware).
+Two legally distinct bodies of code (see [NOTICE](NOTICE) for the full
+statement):
+
+- **Port and host code** (everything except `firmware/`):
+  **GPL-2.0-only** — see [LICENSE](LICENSE).
+- **`firmware/` submodule**: the GenoQs Octopus firmware,
+  © 2004–2007 (and later) genoQs Machines. Copyright notices but no
+  explicit license; redistributed per genoQs' public statements about
+  the OS's open-source nature. Built artifacts compile both.

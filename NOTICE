@@ -1,0 +1,31 @@
+NOTICE — licensing of this repository
+
+This repository hosts the GenoQs Octopus firmware on Linux/Windows. It
+contains two legally distinct bodies of code:
+
+1. The port and host code — everything in this repository EXCEPT the
+   firmware/ submodule: src/, include/, rack/, engine/, gui/, tests/,
+   scripts/, patches/, the web GUIs, and the build files.
+
+   License: GPL-2.0-only (see LICENSE). Copyright the Octopus Linux
+   port contributors.
+
+2. The original firmware — the git submodule at firmware/, a fork of
+   https://github.com/genoqs-community/source.
+
+   Copyright (C) 2004-2007 (and later) genoQs Machines. The firmware
+   source carries copyright notices but NO explicit open-source
+   license. genoqs.net describes the operating system's "open source
+   nature" and invites public cloning and collaboration, but no SPDX
+   license has ever been attached to the repository. It is
+   redistributed here, modified only by the preprocessor-guarded port
+   patches in patches/, in that spirit.
+
+   If you need licensing certainty — e.g. to redistribute the built
+   engine or submit it to a software registry — ask the CE team or
+   genoQs Machines: https://github.com/genoqs-community/source
+
+The built artifacts (engine, GUI binaries, Rack plugin) statically
+compile the firmware into the port code. Their distribution is
+therefore governed by both statements above; the "license" field in
+rack/plugin.json describes the port code only.

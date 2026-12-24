@@ -3,6 +3,7 @@ name = "octopus-engine"
 version.workspace = true
 edition.workspace = true
 build = "build.rs"
+license = "GPL-2.0-only"
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
