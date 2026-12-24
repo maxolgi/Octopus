@@ -81,9 +81,12 @@ fn osc_unpack(data: &[u8]) -> (String, Vec<Value>) {
 
     let mut args = Vec::new();
     for &t in types {
+        if pos > data.len() {
+            break;
+        }
         match t {
             b'i' => {
-                if pos + 4 <= data.len() {
+                if data.len() - pos >= 4 {
                     let val = i32::from_be_bytes([
                         data[pos],
                         data[pos + 1],
@@ -95,22 +98,38 @@ fn osc_unpack(data: &[u8]) -> (String, Vec<Value>) {
                 }
             }
             b'b' => {
-                if pos + 4 <= data.len() {
-                    let blen = i32::from_be_bytes([
-                        data[pos],
-                        data[pos + 1],
-                        data[pos + 2],
-                        data[pos + 3],
-                    ]) as usize;
-                    pos += 4;
-                    let end = (pos + blen).min(data.len());
-                    let hex: String = data[pos..end]
-                        .iter()
-                        .map(|b| format!("{:02x}", b))
-                        .collect();
-                    args.push(Value::from(hex));
-                    pos += (blen + 3) & !3;
+                if data.len() - pos < 4 {
+                    break;
                 }
+                let blen = i32::from_be_bytes([
+                    data[pos],
+                    data[pos + 1],
+                    data[pos + 2],
+                    data[pos + 3],
+                ]);
+                if blen < 0 {
+                    break;
+                }
+                let blen = blen as usize;
+                pos += 4;
+                let Some(end) = pos.checked_add(blen) else {
+                    break;
+                };
+                if end > data.len() {
+                    break;
+                }
+                let hex: String = data[pos..end]
+                    .iter()
+                    .map(|b| format!("{:02x}", b))
+                    .collect();
+                args.push(Value::from(hex));
+                let Some(padded) = blen.checked_add(3) else {
+                    break;
+                };
+                let Some(next) = pos.checked_add(padded & !3) else {
+                    break;
+                };
+                pos = next;
             }
             b's' => {
                 let str_end = data[pos..]
@@ -349,5 +368,94 @@ impl WebServer {
 impl Drop for WebServer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn osc_pack_int_roundtrip_and_layout() {
+        let msg = osc_pack("/tempo", &[OscArg::Int(120)]);
+
+        assert_eq!(&msg[..8], b"/tempo\0\0");
+        assert_eq!(&msg[8..12], b",i\0\0");
+        assert_eq!(&msg[12..], &120i32.to_be_bytes());
+
+        let (address, args) = osc_unpack(&msg);
+        assert_eq!(address, "/tempo");
+        assert_eq!(args, vec![Value::from(120)]);
+    }
+
+    #[test]
+    fn osc_pack_string_roundtrip_and_padding() {
+        let msg = osc_pack("/x", &[OscArg::Str("ok".to_string())]);
+
+        assert_eq!(msg, b"/x\0\0,s\0\0ok\0\0");
+
+        let (address, args) = osc_unpack(&msg);
+        assert_eq!(address, "/x");
+        assert_eq!(args, vec![Value::from("ok")]);
+    }
+
+    #[test]
+    fn osc_unpack_blob_and_following_int() {
+        let mut msg = b"/blob\0\0\0,bi\0".to_vec();
+        msg.extend_from_slice(&3i32.to_be_bytes());
+        msg.extend_from_slice(&[0xde, 0xad, 0xbe, 0]);
+        msg.extend_from_slice(&9i32.to_be_bytes());
+
+        let (address, args) = osc_unpack(&msg);
+        assert_eq!(address, "/blob");
+        assert_eq!(args, vec![Value::from("deadbe"), Value::from(9)]);
+    }
+
+    #[test]
+    fn osc_pack_multiple_arguments_roundtrip() {
+        let msg = osc_pack(
+            "/mix",
+            &[
+                OscArg::Int(7),
+                OscArg::Str("abc".to_string()),
+                OscArg::Int(-2),
+            ],
+        );
+
+        assert_eq!(&msg[..8], b"/mix\0\0\0\0");
+        assert_eq!(&msg[8..16], b",isi\0\0\0\0");
+        assert_eq!(&msg[16..20], &7i32.to_be_bytes());
+        assert_eq!(&msg[20..24], b"abc\0");
+        assert_eq!(&msg[24..], &(-2i32).to_be_bytes());
+
+        let (address, args) = osc_unpack(&msg);
+        assert_eq!(address, "/mix");
+        assert_eq!(
+            args,
+            vec![Value::from(7), Value::from("abc"), Value::from(-2)]
+        );
+    }
+
+    #[test]
+    fn osc_unpack_handles_truncated_prefixes() {
+        let msg = osc_pack(
+            "/x",
+            &[OscArg::Int(0x0102_0304), OscArg::Str("hello".to_string())],
+        );
+
+        for end in 0..msg.len() {
+            let result = std::panic::catch_unwind(|| osc_unpack(&msg[..end]));
+            assert!(result.is_ok(), "osc_unpack panicked at prefix length {end}");
+        }
+    }
+
+    #[test]
+    fn osc_unpack_rejects_invalid_blob_lengths() {
+        for blen in [-1, i32::MAX] {
+            let mut msg = b"/b\0\0,b\0\0".to_vec();
+            msg.extend_from_slice(&blen.to_be_bytes());
+            let result = std::panic::catch_unwind(|| osc_unpack(&msg));
+            assert!(result.is_ok(), "osc_unpack panicked for blob length {blen}");
+        }
     }
 }
