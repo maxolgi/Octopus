@@ -26,6 +26,8 @@ extern oct_midi_cb_t g_oct_midi_tap;
 #define ALSA_MIDI_CLOCK     3
 #define ALSA_MIDI_BENDER    4
 #define ALSA_MIDI_PRESSURE  6
+#define ALSA_MIDI_START     0xFA
+#define ALSA_MIDI_STOP      0xFC
 
 #define ALSA_MIDICLOCK_CLOCK     0xF8
 #define ALSA_MIDICLOCK_START     0xFA
@@ -365,7 +367,8 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
     int channel = val0;
 
     if (type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH || type == ALSA_MIDI_CC ||
-        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE) {
+        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE ||
+        type == ALSA_MIDI_START || type == ALSA_MIDI_STOP) {
 
         if (val0 > 16 && val0 <= 32) {
             hOut = hMidiOut_B ? hMidiOut_B : hMidiOut_A;
@@ -410,6 +413,12 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
         case ALSA_MIDI_PRESSURE:
             msg = ((DWORD)val1 << 8) | (0xD0 | (channel & 0x0F));
             midiOutShortMsg(hOut, msg);
+            break;
+        case ALSA_MIDI_START:
+            if (hOut) midiOutShortMsg(hOut, 0xFA);
+            break;
+        case ALSA_MIDI_STOP:
+            if (hOut) midiOutShortMsg(hOut, 0xFC);
             break;
         case ALSA_MIDI_CLOCK: {
             /* System Real-Time messages — single byte */
