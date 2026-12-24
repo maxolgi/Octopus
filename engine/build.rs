@@ -63,6 +63,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed={}", root.join("src").display());
     println!("cargo:rerun-if-changed={}", root.join("include").display());
+    println!("cargo:rerun-if-changed={}", root.join("firmware").display());
     println!("cargo:rerun-if-changed={}", root.join("Makefile").display());
     println!(
         "cargo:rerun-if-changed={}",

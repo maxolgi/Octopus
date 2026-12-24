@@ -34,6 +34,7 @@ ENGINE_SRCS = src/engine.c \
               src/flash_file.c
 
 ENGINE_OBJS = $(ENGINE_SRCS:.c=.o)
+ENGINE_DEPS = $(ENGINE_OBJS:.o=.d) src/engine_main.d
 
 all: build/octopus build/liboctopus.a
 
@@ -46,7 +47,9 @@ build/octopus: src/engine_main.o build/liboctopus.a
 	$(CC) $(CFLAGS) -o $@ src/engine_main.o build/liboctopus.a $(LDLIBS)
 
 %.o: %.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+-include $(ENGINE_DEPS)
 
 # In-process hosted-API test (MIDI tap + frame callback paths)
 build/test_tap: tests/test_tap.c build/liboctopus.a
@@ -57,6 +60,6 @@ test-tap: build/test_tap
 	./build/test_tap
 
 clean:
-	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap
+	rm -f $(ENGINE_OBJS) src/engine_main.o $(ENGINE_DEPS) build/octopus build/liboctopus.a build/test_tap
 
 .PHONY: clean test-tap
