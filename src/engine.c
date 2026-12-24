@@ -30,6 +30,7 @@
 /* Sequencer thread — replaces Timer1 ISR + driveSequencer      */
 /* ============================================================ */
 static volatile int sequencer_running = 0;
+static int sequencer_thread_started = 0;
 static pthread_t sequencer_pthread;
 volatile int main_running = 1;
 
@@ -203,8 +204,12 @@ static void *sequencer_thread_func(void *arg) {
     return NULL;
 }
 
-static void start_sequencer_thread(void) {    sequencer_running = 1;
-    pthread_create(&sequencer_pthread, NULL, sequencer_thread_func, NULL);
+static void start_sequencer_thread(void) {
+    sequencer_running = 1;
+    if (pthread_create(&sequencer_pthread, NULL, sequencer_thread_func, NULL) == 0)
+        sequencer_thread_started = 1;
+    else
+        sequencer_running = 0;
 }
 
 /* ============================================================ */
@@ -291,11 +296,12 @@ static void load_state(const char *filepath) {
 /* ============================================================ */
 
 static int engine_started = 0;
+static int engine_ever_started = 0;
 int oct_engine_start(const oct_engine_opts_t *opts) {
     oct_engine_opts_t def;
     unsigned int pvalue = 0;
 
-    if (engine_started) {
+    if (engine_ever_started) {
         fprintf(stderr, "engine: already started (one start per process)\n");
         return -1;
     }
@@ -354,6 +360,10 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
     /* Update timer refill (tempo) */
     G_TIMER_REFILL_update();
 
+    /* Commands may arrive as soon as the OSC server starts. */
+    engine_started = 1;
+    engine_ever_started = 1;
+
     /* Start OSC server (input from control surface) — optional when hosted;
      * the host injects commands directly via oct_send_osc(). */
     if (opts->osc_udp_port > 0) {
@@ -368,8 +378,6 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
     /* Start the sequencer */
     sequencer_START();
     start_sequencer_thread();
-
-    engine_started = 1;
 
     {
         int client_id = midi_get_client_id();
@@ -461,23 +469,26 @@ static void oct_ext_clock_pulse(void) {
     }
     last_ns = ns;
 
-    /* Drive the sequencer: 2 internal ticks per MIDI clock byte */
-    cyg_scheduler_lock();
+    /* Drive the sequencer: 2 internal ticks per MIDI clock byte. The caller
+     * holds the scheduler lock and has checked that the engine is running. */
     driveSequencer();
     driveSequencer();
-    cyg_scheduler_unlock();
 }
 
 void oct_send_midi_realtime(unsigned char byte) {
+    cyg_scheduler_lock();
+    if (!engine_started) {
+        cyg_scheduler_unlock();
+        return;
+    }
     if (byte == MIDICLOCK_CLOCK) {
         oct_ext_clock_pulse();
     } else {
         /* START/CONTINUE/STOP — same interpreter as MIDI-in. It checks
          * G_clock_source == EXT itself and touches no hardware timers. */
-        cyg_scheduler_lock();
         G_midi_interpret_REALTIME(byte);
-        cyg_scheduler_unlock();
     }
+    cyg_scheduler_unlock();
 }
 
 void oct_set_midi_callback(oct_midi_cb_t cb) {
@@ -485,34 +496,41 @@ void oct_set_midi_callback(oct_midi_cb_t cb) {
 }
 
 void oct_save_state(const char *filepath) {
+    cyg_scheduler_lock();
     save_state(filepath ? filepath : g_oct_state_path);
+    cyg_scheduler_unlock();
 }
 
 void oct_engine_stop(void) {
     if (!engine_started) return;
     engine_started = 0;
+    sequencer_running = 0;
 
     fprintf(stderr, "engine: shutting down...\n");
     fflush(stderr);
-    sequencer_STOP(true);
-    sequencer_running = 0;
 
+    /* Stop control-surface callbacks before touching firmware state. */
     osc_server_stop();
     osc_render_stop();
 
 #ifdef _WIN32
-    /* Give the sequencer thread a moment to notice sequencer_running=0
-     * and exit its loop. Don't pthread_join — the MMCSS thread may
-     * take too long to clean up. */
+    /* Don't pthread_join — the MMCSS thread may take too long to clean up. */
     Sleep(50);
-
-    /* Close MIDI devices before the host continues teardown. If winmm
-     * handles are still open at process exit, the DLL detach handler
-     * can hang, creating an unkillable zombie process. */
-    midi_cleanup();
 #else
-    pthread_join(sequencer_pthread, NULL);
+    if (sequencer_thread_started) {
+        pthread_join(sequencer_pthread, NULL);
+        sequencer_thread_started = 0;
+    }
 #endif
+
+    /* MIDI input checks engine_started under the same lock, so it cannot
+     * interpret another byte after this point. */
+    cyg_scheduler_lock();
+    sequencer_STOP(true);
+    cyg_scheduler_unlock();
+
+    /* Close MIDI devices on every platform after the last firmware call. */
+    midi_cleanup();
     fprintf(stderr, "engine: stopped\n");
     fflush(stderr);
 }

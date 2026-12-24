@@ -173,6 +173,7 @@ extern unsigned char G_master_blinker;
 extern unsigned char G_run_bit;
 
 static volatile int render_running = 0;
+static int render_thread_started = 0;
 static pthread_t render_pthread;
 
 /* Blink phase counter. At 60 Hz, toggling every 4 frames ≈ 7.5 Hz blink */
@@ -280,12 +281,18 @@ void osc_render_start(void) {
     render_socket_init();
 
     render_running = 1;
-    pthread_create(&render_pthread, NULL, render_thread_func, NULL);
+    if (pthread_create(&render_pthread, NULL, render_thread_func, NULL) == 0)
+        render_thread_started = 1;
+    else
+        render_running = 0;
 }
 
 void osc_render_stop(void) {
     render_running = 0;
-    pthread_join(render_pthread, NULL);
+    if (render_thread_started) {
+        pthread_join(render_pthread, NULL);
+        render_thread_started = 0;
+    }
     if (render_sockfd >= 0) {
         RENDER_CLOSE(render_sockfd);
         render_sockfd = -1;

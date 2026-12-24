@@ -18,6 +18,7 @@ static int out_port_b = -1;
 static int in_port = -1;
 static int queue_id = -1;
 static pthread_t input_thread;
+static int input_thread_started = 0;
 static volatile int input_running = 0;
 
 static int g_dev_out_a = -1;
@@ -109,6 +110,7 @@ void midi_init(int queue_ppqn) {
         fprintf(stderr, "midi_alsa: Failed to open ALSA sequencer: %s\n", snd_strerror(err));
         return;
     }
+    snd_seq_nonblock(seq_handle, 1);
 
     snd_seq_set_client_name(seq_handle, "Octopus");
 
@@ -164,7 +166,10 @@ void midi_init(int queue_ppqn) {
 
     /* Start MIDI input thread */
     input_running = 1;
-    pthread_create(&input_thread, NULL, midi_input_thread, NULL);
+    if (pthread_create(&input_thread, NULL, midi_input_thread, NULL) == 0)
+        input_thread_started = 1;
+    else
+        input_running = 0;
 }
 
 /* ============================================================ */
@@ -188,10 +193,12 @@ static void midi_input_byte(unsigned char byte) {
     }
 
     cyg_scheduler_lock();
-    if (byte & 0x80)
-        read_MIDI_STATUS_BYTE(byte, 0);
-    else
-        read_MIDI_DATA_BYTE(byte, 0);
+    if (oct_engine_running()) {
+        if (byte & 0x80)
+            read_MIDI_STATUS_BYTE(byte, 0);
+        else
+            read_MIDI_DATA_BYTE(byte, 0);
+    }
     cyg_scheduler_unlock();
 }
 
@@ -212,6 +219,7 @@ void *midi_input_thread(void *arg) {
 
         if (r < 0) {
             if (r == -ENODEV) break;
+            usleep(1000);
             continue;
         }
 
@@ -438,7 +446,10 @@ void midi_cleanup(void) {
      * the thread sees input_running=0 and exits. */
     input_running = 0;
     snd_seq_nonblock(seq_handle, 1);
-    pthread_join(input_thread, NULL);
+    if (input_thread_started) {
+        pthread_join(input_thread, NULL);
+        input_thread_started = 0;
+    }
 
     snd_seq_close(seq_handle);
     seq_handle = NULL;

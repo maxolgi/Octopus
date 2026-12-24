@@ -211,6 +211,7 @@ extern void Octopus_recall_flash(void);
 
 static volatile int osc_running = 0;
 static int osc_sockfd = -1;
+static int osc_thread_started = 0;
 static pthread_t osc_thread;
 
 /* Simple helpers to get args */
@@ -512,7 +513,7 @@ static void osc_dispatch_buffer(const unsigned char *buf, int len) {
     osc_message_t msg;
     if (osc_parse(buf, len, &msg) == 0) {
         cyg_scheduler_lock();
-        osc_dispatch(&msg);
+        if (oct_engine_running()) osc_dispatch(&msg);
         cyg_scheduler_unlock();
     }
 }
@@ -619,7 +620,10 @@ void osc_server_init(int port) {
     static int osc_port;
     osc_port = port;
     osc_running = 1;
-    pthread_create(&osc_thread, NULL, osc_thread_func, &osc_port);
+    if (pthread_create(&osc_thread, NULL, osc_thread_func, &osc_port) == 0)
+        osc_thread_started = 1;
+    else
+        osc_running = 0;
 }
 
 void osc_server_stop(void) {
@@ -632,10 +636,14 @@ void osc_server_stop(void) {
                   SHUT_RDWR
 #endif
         );
+    }
+    if (osc_thread_started) {
+        pthread_join(osc_thread, NULL);
+        osc_thread_started = 0;
+    } else if (osc_sockfd >= 0) {
         OSC_CLOSE(osc_sockfd);
         osc_sockfd = -1;
     }
-    pthread_join(osc_thread, NULL);
 #ifdef _WIN32
     WSACleanup();
 #endif

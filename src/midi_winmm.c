@@ -64,10 +64,12 @@ static void midi_input_byte(unsigned char byte) {
     }
 
     cyg_scheduler_lock();
-    if (byte & 0x80)
-        read_MIDI_STATUS_BYTE(byte, 0);
-    else
-        read_MIDI_DATA_BYTE(byte, 0);
+    if (oct_engine_running()) {
+        if (byte & 0x80)
+            read_MIDI_STATUS_BYTE(byte, 0);
+        else
+            read_MIDI_DATA_BYTE(byte, 0);
+    }
     cyg_scheduler_unlock();
 }
 
