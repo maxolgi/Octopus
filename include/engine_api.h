@@ -81,6 +81,10 @@ int  oct_clock_source(void);
  * scheduler lock — do not call from a realtime audio thread. */
 void oct_send_midi_realtime(unsigned char byte);
 
+/* Inject a channel-encoded MIDI event into a firmware virtual input UART.
+ * Channels 33-48 use UART0 and 49-64 use UART1; val0 is the 1-64 channel. */
+void oct_send_midi_virtual(int type, int val0, int val1, int val2);
+
 #ifdef __cplusplus
 }
 #endif

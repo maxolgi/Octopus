@@ -317,6 +317,13 @@ void midi_continue_queue(void) {
 void midi_send_event(int type, int val0, int val1, int val2, unsigned int timestamp) {
     if (g_oct_midi_tap) g_oct_midi_tap(type, val0, val1, val2);
 
+    if ((type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH ||
+         type == ALSA_MIDI_CC || type == ALSA_MIDI_BENDER ||
+         type == ALSA_MIDI_PRESSURE) && val0 > 32) {
+        oct_send_midi_virtual(type, val0, val1, val2);
+        return;
+    }
+
     if (!seq_handle) return;
 
     snd_seq_event_t ev;

@@ -491,6 +491,45 @@ void oct_send_midi_realtime(unsigned char byte) {
     cyg_scheduler_unlock();
 }
 
+void oct_send_midi_virtual(int type, int val0, int val1, int val2) {
+    unsigned char status;
+    unsigned char channel;
+    unsigned char uart;
+
+    if (val0 < 33 || val0 > 64) return;
+    channel = (unsigned char)(val0 > 48 ? val0 - 48 : val0 - 32);
+    uart = val0 > 48 ? 1 : 0;
+
+    switch (type) {
+        case MIDI_NOTE:
+            status = val2 == 0 ? 0x80 : 0x90;
+            break;
+        case MIDI_PGMCH:
+            status = 0xC0;
+            break;
+        case MIDI_CC:
+            status = 0xB0;
+            break;
+        case MIDI_BENDER:
+            status = 0xE0;
+            break;
+        case MIDI_PRESSURE:
+            status = 0xD0;
+            break;
+        default:
+            return;
+    }
+
+    cyg_scheduler_lock();
+    if (engine_started) {
+        read_MIDI_STATUS_BYTE(status | (channel - 1), uart);
+        read_MIDI_DATA_BYTE(val1, uart);
+        if (type != MIDI_PGMCH && type != MIDI_PRESSURE)
+            read_MIDI_DATA_BYTE(val2, uart);
+    }
+    cyg_scheduler_unlock();
+}
+
 void oct_set_midi_callback(oct_midi_cb_t cb) {
     g_oct_midi_tap = cb;
 }
