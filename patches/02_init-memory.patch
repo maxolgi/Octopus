@@ -13,8 +13,7 @@
  	}
  
  	// Init the step selection pattern
-@@ -799,7 +801,13 @@
- void MIR_init() {
+@@ -797,7 +799,13 @@
  	unsigned int side=0, ndx=0, color=0;
  
  	for (side=0; side<2; side++) {
@@ -23,7 +22,7 @@
 +#ifdef __linux__
 +		17
 +#else
-+		18
++		17
 +#endif
 +		; ndx++) {
  			for (color=0; color<3; color++) {
