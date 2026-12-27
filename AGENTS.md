@@ -71,7 +71,7 @@ The engine is one-shot per process: `oct_engine_start()` initializes the firmwar
 
 - Standard: **gnu89** (not C99+). Many warnings suppressed: `-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-implicit-int -Wno-int-conversion`.
 - Cross-platform via `#ifdef _WIN32` / `#else` blocks throughout `src/`.
-- Nemo variant via `#ifdef NEMO` — adds Nemo-specific include paths and track count changes.
+- Nemo firmware is present, but there is no supported Nemo host build. Future integration steps and prior implementation references are in `README.md` ("Future Nemo support").
 
 ## eCos compatibility shim
 
@@ -92,7 +92,7 @@ Key mappings: `cyg_thread_*` → pthread, `cyg_mbox_*` → pipe/ring-buffer, `cy
 4. `OCT_OS/_OCT_Player/play_MIDI.h:80` — `#ifdef __linux__` routes `MIDI_send()` to ALSA
 5. `OCT_OS/_OCT_Viewer/show_hwdriver.h:36` — `#ifndef __linux__` suppresses hardware `VIEWER_show_MIR()`
 
-**Nemo build + additional port patches (`patches/06`):**
+**Nemo preparation + additional port patches (`patches/06`)** — these are firmware compatibility patches, not an active Nemo host build:
 6. `OCT_OS/_OCT_global/defs_functions.h` — define `KEY/LED_RANDOMIZE` under `#ifdef NEMO`
 7. `OCT_OS/_OCT_global/includes-definitions.h` — add Nemo helper functions (`page_is_chain_follow`, `track_get_window_shift`) under `#ifdef NEMO`
 8. `OCT_OS/_OCT_init/OS_infrastructure.h` — wrap page refresh alarm creation in `#if !defined(__linux__) && !defined(_WIN32)`

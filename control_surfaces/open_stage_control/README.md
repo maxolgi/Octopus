@@ -3,14 +3,15 @@
 Ready-to-use [Open Stage Control](https://openstagecontrol.ammd.net) sessions
 that reproduce the Genoqs Octopus (10×16 grid) and Nemo (8×16 grid) front
 panels, driving the Linux port via OSC with live LED feedback from the
-engine's MIR framebuffer.
+engine's MIR framebuffer. The current host builds Octopus only; the Nemo
+session is retained for future Nemo support.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `octopus.json` | Full Octopus session — 10-track × 16-step grid + circle + rotaries |
-| `nemo.json` | Nemo session — 8-track × 16-step grid |
+| `nemo.json` | Nemo session — 8-track × 16-step grid, retained for future support |
 | `octopus_mir.js` | Custom module: decodes the engine's `/mir` blob into per-widget LED colour/lit updates |
 | `build_sessions.py` | Generator script — re-builds both JSON files from the key/rotary maps |
 
@@ -28,7 +29,7 @@ engine's MIR framebuffer.
    │          └──── module emits: /key <idx> <lit>  +  /<widget_id>/colorWidget <colour>
    │
    ▼ UDP 8000                    ▲ UDP 9000
- Octopus/Nemo engine ────────────►  sends /mir every frame (~60 Hz)
+ Octopus engine ──────────────────►  sends /mir every frame (~60 Hz)
 ```
 
 - **Buttons** are decoupled `push` widgets: pressing sends
@@ -43,11 +44,11 @@ engine's MIR framebuffer.
 
 ## Prerequisites
 
-1. The Octopus (or Nemo) binary built and running:
+1. The Octopus binary built and running:
 
    ```bash
    cd /home/flibb/Octopus
-   make            # or: make NEMO=1
+   make
    ./build/octopus &
    ```
 
@@ -67,7 +68,8 @@ open-stage-control \
   --load ./octopus.json
 ```
 
-For Nemo, swap `--load ./nemo.json`.
+The Nemo session requires a future Nemo host build; see
+[Future Nemo support](../../README.md#future-nemo-support).
 
 The server opens a client window automatically.  To use a tablet/phone,
 point its browser at the server's HTTP address (shown in the launcher),

@@ -169,9 +169,20 @@ python3 tests/test_phase4.py
 
 ```bash
 make            # Octopus (10 tracks × 16 steps)
-make NEMO=1     # Nemo (8 visible tracks, Cadence, Wilson windowing)
 make clean
 ```
+
+### Future Nemo support
+
+The Nemo firmware and conditional patches are present, but the host currently
+builds Octopus only; `make NEMO=1` is not implemented. A future Nemo port needs
+to add `-DNEMO` and the `firmware/NEMO_OS` include paths to the Linux and
+Windows builds, use separate variant objects/output files, and select
+`_NEMO_global/NEMO_includes.h` from `src/engine.c`. It also needs the Nemo host
+guards for the HAL includes, shared `Runtime.h`, hardware MIR output, and
+size-based MIR initialization/clearing. The reverted integration commits
+`9d26d80` (Linux/host) and `fd33329` (Windows) provide a concrete reference;
+they are not active in this checkout.
 
 ## Modifications to Original Firmware
 
@@ -185,7 +196,10 @@ make clean
 - `play_MIDI.h` — `#ifdef __linux__` routing `MIDI_send()` to ALSA
 - `show_hwdriver.h` — `#ifndef __linux__` suppressing hardware `VIEWER_show_MIR()`
 
-### Nemo build + additional — `patches/06`
+### Nemo preparation + additional — `patches/06`
+
+These patches prepare firmware compatibility; they do not make `make NEMO=1`
+a supported build.
 
 - `defs_functions.h` — define `KEY/LED_RANDOMIZE` under `#ifdef NEMO`
 - `includes-definitions.h` — add Nemo helper functions under `#ifdef NEMO`
