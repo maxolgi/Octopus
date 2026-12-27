@@ -513,6 +513,9 @@ static void osc_dispatch(const osc_message_t *msg) {
 static void osc_dispatch_buffer(const unsigned char *buf, int len) {
     osc_message_t msg;
     if (osc_parse(buf, len, &msg) == 0) {
+        if (strncmp(msg.address, "/octopus/", 9) == 0) {
+            memmove(msg.address, msg.address + 8, strlen(msg.address + 8) + 1);
+        }
         cyg_scheduler_lock();
         if (oct_engine_running()) osc_dispatch(&msg);
         cyg_scheduler_unlock();

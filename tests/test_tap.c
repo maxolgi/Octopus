@@ -262,7 +262,7 @@ int main(void) {
     }
 
     /* EXT mode with no pulses: internal drive must stop (no new notes) */
-    oct_send_osc(pkt, pack_i(pkt, "/clocksource", 2));
+    oct_send_osc(pkt, pack_i(pkt, "/octopus/clocksource", 2));
     usleep(1000000);
     long on_frozen = g_notes_on - on_int;
     printf("EXT, no pulses: %ld new notes (expect 0)\n", on_frozen);
