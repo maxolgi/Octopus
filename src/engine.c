@@ -299,6 +299,11 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
         fprintf(stderr, "engine: already started (one start per process)\n");
         return -1;
     }
+
+    /* Initialize the scheduler mutex before any worker can contend for it. */
+    cyg_scheduler_lock();
+    cyg_scheduler_unlock();
+
     if (!opts) {
         def.osc_udp_port = 8000;
         def.out_a = -1;
@@ -354,6 +359,9 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
     /* Update timer refill (tempo) */
     G_TIMER_REFILL_update();
 
+    /* Commands may arrive as soon as the OSC server starts. */
+    engine_started = 1;
+
     /* Start OSC server (input from control surface) — optional when hosted;
      * the host injects commands directly via oct_send_osc(). */
     if (opts->osc_udp_port > 0) {
@@ -368,8 +376,6 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
     /* Start the sequencer */
     sequencer_START();
     start_sequencer_thread();
-
-    engine_started = 1;
 
     {
         int client_id = midi_get_client_id();
@@ -461,23 +467,26 @@ static void oct_ext_clock_pulse(void) {
     }
     last_ns = ns;
 
-    /* Drive the sequencer: 2 internal ticks per MIDI clock byte */
-    cyg_scheduler_lock();
+    /* Drive the sequencer: 2 internal ticks per MIDI clock byte. The caller
+     * holds the scheduler lock and has checked that the engine is running. */
     driveSequencer();
     driveSequencer();
-    cyg_scheduler_unlock();
 }
 
 void oct_send_midi_realtime(unsigned char byte) {
+    cyg_scheduler_lock();
+    if (!engine_started) {
+        cyg_scheduler_unlock();
+        return;
+    }
     if (byte == MIDICLOCK_CLOCK) {
         oct_ext_clock_pulse();
     } else {
         /* START/CONTINUE/STOP — same interpreter as MIDI-in. It checks
          * G_clock_source == EXT itself and touches no hardware timers. */
-        cyg_scheduler_lock();
         G_midi_interpret_REALTIME(byte);
-        cyg_scheduler_unlock();
     }
+    cyg_scheduler_unlock();
 }
 
 void oct_set_midi_callback(oct_midi_cb_t cb) {
@@ -485,18 +494,20 @@ void oct_set_midi_callback(oct_midi_cb_t cb) {
 }
 
 void oct_save_state(const char *filepath) {
+    cyg_scheduler_lock();
     save_state(filepath ? filepath : g_oct_state_path);
+    cyg_scheduler_unlock();
 }
 
 void oct_engine_stop(void) {
     if (!engine_started) return;
     engine_started = 0;
+    sequencer_running = 0;
 
     fprintf(stderr, "engine: shutting down...\n");
     fflush(stderr);
-    sequencer_STOP(true);
-    sequencer_running = 0;
 
+    /* Stop control-surface callbacks before touching firmware state. */
     osc_server_stop();
     osc_render_stop();
 
@@ -505,15 +516,19 @@ void oct_engine_stop(void) {
      * and exit its loop. Don't pthread_join — the MMCSS thread may
      * take too long to clean up. */
     Sleep(50);
-
-    /* Close MIDI devices before the host continues teardown. If winmm
-     * handles are still open at process exit, the DLL detach handler
-     * can hang, creating an unkillable zombie process. */
-    midi_cleanup();
 #else
     pthread_join(sequencer_pthread, NULL);
-    midi_cleanup();
 #endif
+
+    /* MIDI input checks engine_started under the same lock, so it cannot
+     * interpret another byte after this point. */
+    cyg_scheduler_lock();
+    sequencer_STOP(true);
+    cyg_scheduler_unlock();
+
+    /* Close MIDI devices after the last firmware call. If winmm handles are
+     * still open at process exit, DLL detach can hang on open handles. */
+    midi_cleanup();
     hal_alarm_shutdown();
     fprintf(stderr, "engine: stopped\n");
     fflush(stderr);

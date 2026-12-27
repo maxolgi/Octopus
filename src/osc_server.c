@@ -514,7 +514,7 @@ static void osc_dispatch_buffer(const unsigned char *buf, int len) {
     osc_message_t msg;
     if (osc_parse(buf, len, &msg) == 0) {
         cyg_scheduler_lock();
-        osc_dispatch(&msg);
+        if (oct_engine_running()) osc_dispatch(&msg);
         cyg_scheduler_unlock();
     }
 }

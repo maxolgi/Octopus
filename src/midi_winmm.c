@@ -243,6 +243,10 @@ static void CALLBACK midi_in_callback(HMIDIIN hMidiIn, UINT wMsg,
     unsigned char data2  = (msg >> 16) & 0xFF;
 
     cyg_scheduler_lock();
+    if (!oct_engine_running()) {
+        cyg_scheduler_unlock();
+        return;
+    }
 
     /* Realtime messages */
     if (status >= 0xF8) {

@@ -207,6 +207,11 @@ void *midi_input_thread(void *arg) {
         }
 
         cyg_scheduler_lock();
+        if (!oct_engine_running()) {
+            snd_seq_free_event(ev);
+            cyg_scheduler_unlock();
+            continue;
+        }
 
         switch (ev->type) {
             case SND_SEQ_EVENT_CLOCK:
