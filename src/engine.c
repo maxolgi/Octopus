@@ -22,6 +22,8 @@
 
 #include "engine_api.h"
 
+#include <stddef.h>
+
 #ifndef _WIN32
 #include <sys/mman.h>
 #endif
@@ -211,76 +213,196 @@ static void start_sequencer_thread(void) {    sequencer_running = 1;
 /* State save/load (PersistentV2 format)                         */
 /* ============================================================ */
 
+static int write_state_record(FILE *f, const char *tag, const card8 *buf, unsigned sz) {
+    return fwrite(tag, 1, 4, f) == 4 &&
+           fwrite(&sz, 4, 1, f) == 1 &&
+           fwrite(buf, 1, sz, f) == sz;
+}
+
 void save_state(const char *filepath) {
-    FILE *f = fopen(filepath, "wb");
-    if (!f) {
-        fprintf(stderr, "save_state: cannot write '%s'\n", filepath);
-        return;
-    }
+    FILE *f = NULL;
+    char *tmp_path;
+    size_t path_len;
+    int ok = 1;
+    int temp_created = 0;
+    unsigned int p;
+    unsigned sz;
+    card8 gridBuf[sizeof(GridPersistentV2)];
+    card8 pageBuf[sizeof(PagePersistentV2)];
 
     extern void PersPageExport(const Pagestruct*, card8*, size_t);
     extern void PersGridExport(card8*, size_t);
 
-    /* Write grid */
-    card8 gridBuf[sizeof(GridPersistentV2)];
+    if (!filepath) return;
+    path_len = strlen(filepath);
+    tmp_path = malloc(path_len + 5);
+    if (!tmp_path) {
+        fprintf(stderr, "save_state: cannot allocate temporary path\n");
+        return;
+    }
+    memcpy(tmp_path, filepath, path_len);
+    memcpy(tmp_path + path_len, ".tmp", 5);
+
+    cyg_scheduler_lock();
+    f = fopen(tmp_path, "wb");
+    if (!f) {
+        ok = 0;
+        goto done;
+    }
+    temp_created = 1;
+
     memset(gridBuf, 0, sizeof(gridBuf));
     PersGridExport(gridBuf, sizeof(GridPersistentV2));
-    fwrite("GRID", 1, 4, f);
-    unsigned sz = sizeof(GridPersistentV2);
-    fwrite(&sz, 4, 1, f);
-    fwrite(gridBuf, sz, 1, f);
-
-    /* Write each page */
-    unsigned int p;
-    for (p = 0; p < MAX_NROF_PAGES; p++) {
-        card8 pageBuf[sizeof(PagePersistentV2)];
-        memset(pageBuf, 0, sizeof(pageBuf));
-        PersPageExport(&Page_repository[p], pageBuf, sizeof(PagePersistentV2));
-        fwrite("PAGE", 1, 4, f);
-        sz = sizeof(PagePersistentV2);
-        fwrite(&sz, 4, 1, f);
-        fwrite(pageBuf, sz, 1, f);
+    sz = sizeof(GridPersistentV2);
+    if (!write_state_record(f, "GRID", gridBuf, sz)) {
+        ok = 0;
+        goto done;
     }
 
-    fclose(f);
-    fprintf(stderr, "save_state: saved %u pages + grid to '%s'\n", MAX_NROF_PAGES, filepath);
+    for (p = 0; p < MAX_NROF_PAGES; p++) {
+        memset(pageBuf, 0, sizeof(pageBuf));
+        PersPageExport(&Page_repository[p], pageBuf, sizeof(PagePersistentV2));
+        sz = sizeof(PagePersistentV2);
+        if (!write_state_record(f, "PAGE", pageBuf, sz)) {
+            ok = 0;
+            goto done;
+        }
+    }
+
+done:
+    if (f) {
+        if (fclose(f) != 0) ok = 0;
+        f = NULL;
+    }
+    if (ok) {
+#ifdef _WIN32
+        if (!MoveFileExA(tmp_path, filepath,
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            ok = 0;
+#else
+        if (rename(tmp_path, filepath) != 0) ok = 0;
+#endif
+    }
+    if (!ok) {
+        if (temp_created) remove(tmp_path);
+        fprintf(stderr, "save_state: could not save '%s'\n", filepath);
+    } else {
+        fprintf(stderr, "save_state: saved %u pages + grid to '%s'\n",
+                MAX_NROF_PAGES, filepath);
+    }
+    cyg_scheduler_unlock();
+    free(tmp_path);
 }
 
 int g_oct_state_loaded = 0;
 
+/* Page import clears its target before validating the persistent data. */
+static int state_record_valid(const card8 *buf, size_t size, int grid,
+                              unsigned *page_index) {
+    const PersistentHeaderTp *header;
+    size_t expected;
+    size_t i;
+    card16 sum = 0;
+
+    if (size < sizeof(PersistentHeaderTp)) return 0;
+    header = (const PersistentHeaderTp *)buf;
+    if (grid) {
+        if (header->magic1 != PERSISTENT_GRID_MAGIC1 ||
+            header->magic2 != PERSISTENT_GRID_MAGIC2) return 0;
+    } else {
+        if (header->magic1 != PERSISTENT_PAGE_MAGIC1 ||
+            header->magic2 != PERSISTENT_PAGE_MAGIC2) return 0;
+    }
+
+    if (header->version == 1) {
+        expected = grid ? sizeof(GridPersistentV1) : sizeof(PagePersistentV1);
+    } else if (header->version == 2) {
+        expected = grid ? sizeof(GridPersistentV2) : sizeof(PagePersistentV2);
+    } else {
+        return 0;
+    }
+    if (size < expected || header->sizeBt != expected) return 0;
+
+    for (i = 0; i < expected; i++) {
+        if (i == offsetof(PersistentHeaderTp, checkSum) ||
+            i == offsetof(PersistentHeaderTp, checkSum) + 1) continue;
+        sum += buf[i];
+    }
+    if (sum != header->checkSum) return 0;
+
+    if (!grid) {
+        if (header->version == 1) {
+            const PagePersistentV1 *page = (const PagePersistentV1 *)buf;
+            if (page->pageNdx >= MAX_NROF_PAGES) return 0;
+            *page_index = page->pageNdx;
+        } else {
+            const PagePersistentV2 *page = (const PagePersistentV2 *)buf;
+            if (page->pageNdx >= MAX_NROF_PAGES) return 0;
+            *page_index = page->pageNdx;
+        }
+    }
+    return 1;
+}
+
+static void assign_loaded_track_pointers(void) {
+    unsigned int p, row;
+    for (p = 0; p < MAX_NROF_PAGES; p++) {
+        for (row = 0; row < MATRIX_NROF_ROWS; row++) {
+            Page_repository[p].Track[row] =
+                &Track_repository[row + p * MATRIX_NROF_ROWS];
+        }
+    }
+}
+
 static void load_state(const char *filepath) {
     FILE *f = fopen(filepath, "rb");
-    if (!f) return;    extern void PersPageImport(const card8*, size_t, Pagestruct*);
+    extern void PersPageImport(const card8*, size_t, Pagestruct*);
     extern void PersGridImport(const card8*, size_t);
 
     char tag[4];
     unsigned sz;
     int pages_loaded = 0, grid_loaded = 0;
 
+    if (!f) return;
+    cyg_scheduler_lock();
+
     while (fread(tag, 1, 4, f) == 4 && fread(&sz, 4, 1, f) == 1) {
         card8 buf[65536];
+        unsigned page_index = 0;
+        int is_grid, is_page;
+
         if (sz > sizeof(buf)) break;
         if (fread(buf, 1, sz, f) != sz) break;
 
-        if (memcmp(tag, "GRID", 4) == 0) {
+        is_grid = memcmp(tag, "GRID", 4) == 0;
+        is_page = memcmp(tag, "PAGE", 4) == 0;
+        if (!is_grid && !is_page) continue;
+        if (!state_record_valid(buf, sz, is_grid, &page_index)) {
+            fprintf(stderr, "engine: ignoring invalid %s record\n",
+                    is_grid ? "GRID" : "PAGE");
+            continue;
+        }
+
+        if (is_grid) {
             PersGridImport(buf, sz);
-            grid_loaded = 1;
-        } else if (memcmp(tag, "PAGE", 4) == 0) {
-            PagePersistentV2 *pp = (PagePersistentV2 *)buf;
-            if (pp->pageNdx < MAX_NROF_PAGES) {
-                PersPageImport(buf, sz, &Page_repository[pp->pageNdx]);
-                pages_loaded++;
+            if (GRID_CURSOR >= MAX_NROF_PAGES) {
+                fprintf(stderr, "engine: invalid grid cursor in state; using page 0\n");
+                GRID_CURSOR = 0;
             }
+            grid_loaded = 1;
+        } else {
+            PersPageImport(buf, sz, &Page_repository[page_index]);
+            pages_loaded++;
         }
     }
 
-    /* Re-assign Step and Track pointers */
+    /* Pointer assignment must not reset imported track attributes. */
     extern void Page_repository_assign_Steps(void);
-    extern void Page_repository_assign_Tracks(void);
     Page_repository_assign_Steps();
-    Page_repository_assign_Tracks();
+    assign_loaded_track_pointers();
 
     fclose(f);
+    cyg_scheduler_unlock();
     fprintf(stderr, "engine: state loaded (%d pages, grid=%d)\n", pages_loaded, grid_loaded);
     if (pages_loaded > 0 || grid_loaded > 0)
         g_oct_state_loaded = 1;
@@ -494,9 +616,7 @@ void oct_set_midi_callback(oct_midi_cb_t cb) {
 }
 
 void oct_save_state(const char *filepath) {
-    cyg_scheduler_lock();
     save_state(filepath ? filepath : g_oct_state_path);
-    cyg_scheduler_unlock();
 }
 
 void oct_engine_stop(void) {

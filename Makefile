@@ -34,6 +34,7 @@ ENGINE_SRCS = src/engine.c \
               src/flash_file.c
 
 ENGINE_OBJS = $(ENGINE_SRCS:.c=.o)
+TEST_ENGINE_OBJS = $(filter-out src/engine.o,$(ENGINE_OBJS))
 
 all: build/octopus build/liboctopus.a
 
@@ -56,7 +57,14 @@ build/test_tap: tests/test_tap.c build/liboctopus.a
 test-tap: build/test_tap
 	./build/test_tap
 
-clean:
-	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap
+build/test_state: tests/test_state.c src/engine.c $(TEST_ENGINE_OBJS)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ tests/test_state.c $(TEST_ENGINE_OBJS) $(LDLIBS)
 
-.PHONY: clean test-tap
+test-state: build/test_state
+	./build/test_state
+
+clean:
+	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap build/test_state
+
+.PHONY: clean test-tap test-state
