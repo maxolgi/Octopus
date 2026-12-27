@@ -34,6 +34,8 @@ ENGINE_SRCS = src/engine.c \
               src/flash_file.c
 
 ENGINE_OBJS = $(ENGINE_SRCS:.c=.o)
+ENGINE_DEPS = $(ENGINE_OBJS:.o=.d) src/engine_main.d
+TEST_DEPS = build/test_tap.d build/test_midi_input.d build/test_virtual_midi.d build/test_state.d
 TEST_ENGINE_OBJS = $(filter-out src/engine.o,$(ENGINE_OBJS))
 
 all: build/octopus build/liboctopus.a
@@ -49,41 +51,43 @@ build/octopus: src/engine_main.o build/liboctopus.a
 # Suppress quoted-include current-directory lookup for the firmware TU so
 # include/show_hwdriver.h replaces the hardware driver with the host renderer.
 src/engine.o: src/engine.c
-	$(CC) -I- $(CFLAGS) -c -o $@ $<
+	$(CC) -I- $(CFLAGS) -MMD -MP -c -o $@ $<
 
 %.o: %.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+-include $(ENGINE_DEPS) $(TEST_DEPS)
 
 # In-process hosted-API test (MIDI tap + frame callback paths)
 build/test_tap: tests/test_tap.c build/liboctopus.a
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tests/test_tap.c build/liboctopus.a $(LDLIBS)
+	$(CC) $(CFLAGS) -MMD -MP -o $@ tests/test_tap.c build/liboctopus.a $(LDLIBS)
 
 test-tap: build/test_tap
 	./build/test_tap
 
 build/test_midi_input: tests/test_midi_input.c build/liboctopus.a
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tests/test_midi_input.c build/liboctopus.a $(LDLIBS)
+	$(CC) $(CFLAGS) -MMD -MP -o $@ tests/test_midi_input.c build/liboctopus.a $(LDLIBS)
 
 test-midi-input: build/test_midi_input
 	./build/test_midi_input
 
 build/test_virtual_midi: tests/test_virtual_midi.c src/engine.c $(TEST_ENGINE_OBJS)
 	@mkdir -p build
-	$(CC) -I- $(CFLAGS) -o $@ tests/test_virtual_midi.c $(TEST_ENGINE_OBJS) $(LDLIBS)
+	$(CC) -I- $(CFLAGS) -MMD -MP -o $@ tests/test_virtual_midi.c $(TEST_ENGINE_OBJS) $(LDLIBS)
 
 test-virtual-midi: build/test_virtual_midi
 	./build/test_virtual_midi
 
 build/test_state: tests/test_state.c src/engine.c $(TEST_ENGINE_OBJS)
 	@mkdir -p build
-	$(CC) -I- $(CFLAGS) -o $@ tests/test_state.c $(TEST_ENGINE_OBJS) $(LDLIBS)
+	$(CC) -I- $(CFLAGS) -MMD -MP -o $@ tests/test_state.c $(TEST_ENGINE_OBJS) $(LDLIBS)
 
 test-state: build/test_state
 	./build/test_state
 
 clean:
-	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap build/test_midi_input build/test_virtual_midi build/test_state
+	rm -f $(ENGINE_OBJS) src/engine_main.o $(ENGINE_DEPS) $(TEST_DEPS) build/octopus build/liboctopus.a build/test_tap build/test_midi_input build/test_virtual_midi build/test_state
 
 .PHONY: clean test-tap test-midi-input test-virtual-midi test-state
