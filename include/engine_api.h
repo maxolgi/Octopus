@@ -23,7 +23,8 @@ typedef struct {
 } oct_engine_opts_t;
 
 /* Start the engine (init firmware, load state, spawn threads).
- * Returns 0 on success, -1 if already started. One start per process. */
+ * Returns 0 on success, -1 if already started or a thread cannot be created.
+ * One start per process, including failed starts. */
 int  oct_engine_start(const oct_engine_opts_t *opts);
 
 /* Stop all engine threads and close MIDI devices. Final — the engine

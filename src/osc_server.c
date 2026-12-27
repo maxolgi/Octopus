@@ -211,6 +211,7 @@ extern void Octopus_recall_flash(void);
 #define OSC_ROTARY_COUNT 21
 
 static volatile int osc_running = 0;
+static int osc_thread_started = 0;
 static int osc_sockfd = -1;
 static pthread_t osc_thread;
 
@@ -625,11 +626,20 @@ static void *osc_thread_func(void *arg) {
 /* Public API                                                   */
 /* ============================================================ */
 
-void osc_server_init(int port) {
+int osc_server_init(int port) {
     static int osc_port;
+    int rc;
+
     osc_port = port;
     osc_running = 1;
-    pthread_create(&osc_thread, NULL, osc_thread_func, &osc_port);
+    rc = pthread_create(&osc_thread, NULL, osc_thread_func, &osc_port);
+    if (rc != 0) {
+        osc_running = 0;
+        fprintf(stderr, "osc_server: pthread_create failed: %s\n", strerror(rc));
+        return -1;
+    }
+    osc_thread_started = 1;
+    return 0;
 }
 
 void osc_server_stop(void) {
@@ -645,8 +655,13 @@ void osc_server_stop(void) {
         OSC_CLOSE(osc_sockfd);
         osc_sockfd = -1;
     }
-    pthread_join(osc_thread, NULL);
+    if (osc_thread_started) {
+        int rc = pthread_join(osc_thread, NULL);
+        if (rc != 0)
+            fprintf(stderr, "osc_server: pthread_join failed: %s\n", strerror(rc));
+        osc_thread_started = 0;
 #ifdef _WIN32
-    WSACleanup();
+        WSACleanup();
 #endif
+    }
 }

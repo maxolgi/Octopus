@@ -403,14 +403,14 @@ extern void midi_list_devices(void);
 /* ============================================================ */
 /* OSC server — implemented in osc_server.c                     */
 /* ============================================================ */
-extern void osc_server_init(int port);
+extern int osc_server_init(int port);
 extern void osc_server_stop(void);
 
 /* ============================================================ */
 /* OSC render — implemented in osc_render.c                     */
 /* ============================================================ */
 extern void osc_render_init(const char *host, int port);
-extern void osc_render_start(void);
+extern int osc_render_start(void);
 extern void osc_render_stop(void);
 extern void osc_render_update_target(const struct sockaddr_in *new_addr);
 

@@ -150,6 +150,7 @@ static cyg_bool host_midi_mbox_tryput(cyg_handle_t handle, void *item) {
 /* Sequencer thread — replaces Timer1 ISR + driveSequencer      */
 /* ============================================================ */
 static volatile int sequencer_running = 0;
+static int sequencer_thread_started = 0;
 static pthread_t sequencer_pthread;
 volatile int main_running = 1;
 
@@ -312,8 +313,18 @@ static void *sequencer_thread_func(void *arg) {
     return NULL;
 }
 
-static void start_sequencer_thread(void) {    sequencer_running = 1;
-    pthread_create(&sequencer_pthread, NULL, sequencer_thread_func, NULL);
+static int start_sequencer_thread(void) {
+    int rc;
+
+    sequencer_running = 1;
+    rc = pthread_create(&sequencer_pthread, NULL, sequencer_thread_func, NULL);
+    if (rc != 0) {
+        sequencer_running = 0;
+        fprintf(stderr, "sequencer: pthread_create failed: %s\n", strerror(rc));
+        return -1;
+    }
+    sequencer_thread_started = 1;
+    return 0;
 }
 
 /* ============================================================ */
@@ -519,15 +530,18 @@ static void load_state(const char *filepath) {
 /* Hosted engine API                                             */
 /* ============================================================ */
 
+/* Failed starts are one-shot too; engine_started tracks only the running state. */
 static int engine_started = 0;
+static int engine_start_attempted = 0;
 int oct_engine_start(const oct_engine_opts_t *opts) {
     oct_engine_opts_t def;
     unsigned int pvalue = 0;
 
-    if (engine_started) {
+    if (engine_start_attempted) {
         fprintf(stderr, "engine: already started (one start per process)\n");
         return -1;
     }
+    engine_start_attempted = 1;
 
     /* Initialize the scheduler mutex before any worker can contend for it. */
     cyg_scheduler_lock();
@@ -594,18 +608,25 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
 
     /* Start OSC server (input from control surface) — optional when hosted;
      * the host injects commands directly via oct_send_osc(). */
-    if (opts->osc_udp_port > 0) {
-        osc_server_init(opts->osc_udp_port);
+    if (opts->osc_udp_port > 0 && osc_server_init(opts->osc_udp_port) != 0) {
+        oct_engine_stop();
+        return -1;
     }
 
     /* Start OSC renderer (output to control surface). When a frame callback
      * is registered (hosted mode), MIR frames go to the callback instead of
      * the UDP loopback on port 9000. */
-    osc_render_start();
+    if (osc_render_start() != 0) {
+        oct_engine_stop();
+        return -1;
+    }
 
     /* Start the sequencer */
     sequencer_START();
-    start_sequencer_thread();
+    if (start_sequencer_thread() != 0) {
+        oct_engine_stop();
+        return -1;
+    }
 
     {
         int client_id = midi_get_client_id();
@@ -788,9 +809,15 @@ void oct_engine_stop(void) {
     /* Give the sequencer thread a moment to notice sequencer_running=0
      * and exit its loop. Don't pthread_join — the MMCSS thread may
      * take too long to clean up. */
-    Sleep(50);
+    if (sequencer_thread_started)
+        Sleep(50);
 #else
-    pthread_join(sequencer_pthread, NULL);
+    if (sequencer_thread_started) {
+        int rc = pthread_join(sequencer_pthread, NULL);
+        if (rc != 0)
+            fprintf(stderr, "sequencer: pthread_join failed: %s\n", strerror(rc));
+        sequencer_thread_started = 0;
+    }
 #endif
 
     /* MIDI input checks engine_started under the same lock, so it cannot

@@ -194,6 +194,7 @@ extern unsigned char G_master_blinker;
 extern unsigned char G_run_bit;
 
 static volatile int render_running = 0;
+static int render_thread_started = 0;
 static pthread_t render_pthread;
 
 /* Blink phase counter. At 60 Hz, toggling every 4 frames ≈ 7.5 Hz blink */
@@ -292,19 +293,33 @@ void osc_render_update_target(const struct sockaddr_in *new_addr) {
     }
 }
 
-void osc_render_start(void) {
+int osc_render_start(void) {
+    int rc;
+
     /* Standalone path: no callback registered — create the UDP send socket
      * (127.0.0.1:9000) unless osc_render_init() already configured one.
      * Hosted path: callback set, no socket at all. */
     render_socket_init();
 
     render_running = 1;
-    pthread_create(&render_pthread, NULL, render_thread_func, NULL);
+    rc = pthread_create(&render_pthread, NULL, render_thread_func, NULL);
+    if (rc != 0) {
+        render_running = 0;
+        fprintf(stderr, "osc_render: pthread_create failed: %s\n", strerror(rc));
+        return -1;
+    }
+    render_thread_started = 1;
+    return 0;
 }
 
 void osc_render_stop(void) {
     render_running = 0;
-    pthread_join(render_pthread, NULL);
+    if (render_thread_started) {
+        int rc = pthread_join(render_pthread, NULL);
+        if (rc != 0)
+            fprintf(stderr, "osc_render: pthread_join failed: %s\n", strerror(rc));
+        render_thread_started = 0;
+    }
     if (render_sockfd >= 0) {
         RENDER_CLOSE(render_sockfd);
         render_sockfd = -1;
