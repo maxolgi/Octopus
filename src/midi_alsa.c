@@ -321,6 +321,14 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
 
     if (g_oct_midi_tap) g_oct_midi_tap(type, val0, val1, val2);
 
+    /* Virtual outputs loop back into the firmware instead of a device. */
+    if ((type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH ||
+         type == ALSA_MIDI_CC || type == ALSA_MIDI_BENDER ||
+         type == ALSA_MIDI_PRESSURE) && val0 >= 33 && val0 <= 64) {
+        oct_send_midi_virtual(type, val0, val1, val2);
+        return;
+    }
+
     if (!seq_handle) return;
 
     if (type == ALSA_MIDI_CLOCK) {

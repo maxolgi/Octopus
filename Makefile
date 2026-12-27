@@ -69,6 +69,13 @@ build/test_midi_input: tests/test_midi_input.c build/liboctopus.a
 test-midi-input: build/test_midi_input
 	./build/test_midi_input
 
+build/test_virtual_midi: tests/test_virtual_midi.c src/engine.c $(TEST_ENGINE_OBJS)
+	@mkdir -p build
+	$(CC) -I- $(CFLAGS) -o $@ tests/test_virtual_midi.c $(TEST_ENGINE_OBJS) $(LDLIBS)
+
+test-virtual-midi: build/test_virtual_midi
+	./build/test_virtual_midi
+
 build/test_state: tests/test_state.c src/engine.c $(TEST_ENGINE_OBJS)
 	@mkdir -p build
 	$(CC) -I- $(CFLAGS) -o $@ tests/test_state.c $(TEST_ENGINE_OBJS) $(LDLIBS)
@@ -77,6 +84,6 @@ test-state: build/test_state
 	./build/test_state
 
 clean:
-	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap build/test_midi_input build/test_state
+	rm -f $(ENGINE_OBJS) src/engine_main.o build/octopus build/liboctopus.a build/test_tap build/test_midi_input build/test_virtual_midi build/test_state
 
-.PHONY: clean test-tap test-midi-input test-state
+.PHONY: clean test-tap test-midi-input test-virtual-midi test-state
