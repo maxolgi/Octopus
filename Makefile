@@ -46,6 +46,11 @@ build/octopus: src/engine_main.o build/liboctopus.a
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ src/engine_main.o build/liboctopus.a $(LDLIBS)
 
+# Suppress quoted-include current-directory lookup for the firmware TU so
+# include/show_hwdriver.h replaces the hardware driver with the host renderer.
+src/engine.o: src/engine.c
+	$(CC) -I- $(CFLAGS) -c -o $@ $<
+
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
@@ -59,7 +64,7 @@ test-tap: build/test_tap
 
 build/test_state: tests/test_state.c src/engine.c $(TEST_ENGINE_OBJS)
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tests/test_state.c $(TEST_ENGINE_OBJS) $(LDLIBS)
+	$(CC) -I- $(CFLAGS) -o $@ tests/test_state.c $(TEST_ENGINE_OBJS) $(LDLIBS)
 
 test-state: build/test_state
 	./build/test_state

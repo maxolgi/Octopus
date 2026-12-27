@@ -96,7 +96,10 @@ function Compile-Sources($Sources) {
         $obj = $src -replace '\.c$', '.o'
         $Objects += $obj
 
-        $ccArgs = @("-c") + $CFlags + @("-o", $obj, $src)
+        # Use the host MIR overlay for the firmware translation unit.
+        $cppFlags = @()
+        if ($src -eq "src\engine.c") { $cppFlags = @("-I-") }
+        $ccArgs = @("-c") + $cppFlags + $CFlags + @("-o", $obj, $src)
         Write-Host "  CC $src" -ForegroundColor DarkGray
 
         $output = & $CC @ccArgs 2>&1
