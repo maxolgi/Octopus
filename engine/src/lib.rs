@@ -162,6 +162,12 @@ impl Engine {
     }
 }
 
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 /// Build a minimal OSC message with a single int argument
 /// (e.g. runtime MIDI device switching: `/midi/out_a 128`).
 pub fn osc_int(address: &str, value: i32) -> Vec<u8> {
