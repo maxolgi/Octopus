@@ -439,17 +439,22 @@ static void osc_dispatch(const osc_message_t *msg) {
         return;
     }
 
-    /* /octopus/zoom <level> */
+    /* /octopus/zoom <level 0-14> */
     if (strcmp(msg->address, "/zoom") == 0) {
         int level = osc_arg_int(msg, 0, 3);
-        G_zoom_level = level;
-        Page_requestRefresh();
+        if (level >= 0 && level <= 14) {
+            G_zoom_level = level;
+            Page_requestRefresh();
+        }
         return;
     }
 
     /* /octopus/clocksource <0=OFF|1=INT|2=EXT> */
     if (strcmp(msg->address, "/clocksource") == 0) {
-        G_clock_source = osc_arg_int(msg, 0, 1);
+        int source = osc_arg_int(msg, 0, 1);
+        if (source >= 0 && source <= 2) {
+            G_clock_source = source;
+        }
         return;
     }
 
