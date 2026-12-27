@@ -35,7 +35,7 @@ ENGINE_SRCS = src/engine.c \
 
 ENGINE_OBJS = $(ENGINE_SRCS:.c=.o)
 ENGINE_DEPS = $(ENGINE_OBJS:.o=.d) src/engine_main.d
-TEST_DEPS = build/test_tap.d build/test_midi_input.d build/test_virtual_midi.d build/test_state.d
+TEST_DEPS = build/test_tap.d build/test_midi_input.d build/test_virtual_midi.d build/test_state.d build/bench_realtime.d
 TEST_ENGINE_OBJS = $(filter-out src/engine.o,$(ENGINE_OBJS))
 
 all: build/octopus build/liboctopus.a
@@ -87,7 +87,14 @@ build/test_state: tests/test_state.c src/engine.c $(TEST_ENGINE_OBJS)
 test-state: build/test_state
 	./build/test_state
 
-clean:
-	rm -f $(ENGINE_OBJS) src/engine_main.o $(ENGINE_DEPS) $(TEST_DEPS) build/octopus build/liboctopus.a build/test_tap build/test_midi_input build/test_virtual_midi build/test_state
+build/bench_realtime: tests/bench_realtime.c build/liboctopus.a
+	@mkdir -p build
+	$(CC) $(CFLAGS) -MMD -MP -o $@ tests/bench_realtime.c build/liboctopus.a $(LDLIBS)
 
-.PHONY: clean test-tap test-midi-input test-virtual-midi test-state
+bench-realtime: build/bench_realtime
+	./build/bench_realtime
+
+clean:
+	rm -f $(ENGINE_OBJS) src/engine_main.o $(ENGINE_DEPS) $(TEST_DEPS) build/octopus build/liboctopus.a build/test_tap build/test_midi_input build/test_virtual_midi build/test_state build/bench_realtime
+
+.PHONY: clean test-tap test-midi-input test-virtual-midi test-state bench-realtime

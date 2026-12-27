@@ -210,8 +210,9 @@ static void *render_thread_func(void *arg) {
     while (render_running) {
         int run_bit;
 
-        /* Serialize firmware state and MIR access. MIDI clock is sent by the
-         * sequencer before it acquires this lock. */
+        /* Page_full_refresh() reads and writes live firmware repositories and
+         * MIR, so the fill must stay in the scheduler critical section. MIDI
+         * clock is sent by the sequencer before it acquires this lock. */
         cyg_scheduler_lock();
         frame++;
         if (frame % BLINK_FRAMES == 0) {
