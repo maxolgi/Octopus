@@ -179,7 +179,6 @@ void midi_init(int queue_ppqn) {
 /* ============================================================ */
 
 /* Firmware functions for MIDI input interpretation */
-extern void G_midi_interpret_REALTIME(unsigned char byte);
 extern void G_midi_interpret_NOTE_ON(unsigned char channel, unsigned char pitch, unsigned char velocity);
 extern void G_midi_interpret_CONTROL(unsigned char channel, unsigned char controller, unsigned char value);
 extern void G_midi_interpret_BENDER(unsigned char channel, unsigned char lsb, unsigned char msb);
@@ -217,20 +216,21 @@ void *midi_input_thread(void *arg) {
 
         switch (ev->type) {
             case SND_SEQ_EVENT_CLOCK:
-                /* MIDI clock pulse — feed to firmware realtime interpreter */
-                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_CLOCK);
+                /* Use the hosted realtime path so EXT pulses drive the
+                 * sequencer without the firmware hardware timer. */
+                oct_send_midi_realtime(ALSA_MIDICLOCK_CLOCK);
                 break;
 
             case SND_SEQ_EVENT_START:
-                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_START);
+                oct_send_midi_realtime(ALSA_MIDICLOCK_START);
                 break;
 
             case SND_SEQ_EVENT_CONTINUE:
-                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_CONTINUE);
+                oct_send_midi_realtime(ALSA_MIDICLOCK_CONTINUE);
                 break;
 
             case SND_SEQ_EVENT_STOP:
-                G_midi_interpret_REALTIME(ALSA_MIDICLOCK_STOP);
+                oct_send_midi_realtime(ALSA_MIDICLOCK_STOP);
                 break;
 
             case SND_SEQ_EVENT_NOTEON:

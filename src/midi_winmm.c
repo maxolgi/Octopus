@@ -50,7 +50,6 @@ static pthread_t input_pthread;
 static volatile int input_running = 0;
 
 /* Firmware functions for MIDI input interpretation (same as midi_alsa.c) */
-extern void G_midi_interpret_REALTIME(unsigned char byte);
 extern void G_midi_interpret_NOTE_ON(unsigned char channel, unsigned char pitch, unsigned char velocity);
 extern void G_midi_interpret_CONTROL(unsigned char channel, unsigned char controller, unsigned char value);
 extern void G_midi_interpret_BENDER(unsigned char channel, unsigned char lsb, unsigned char msb);
@@ -228,7 +227,8 @@ void midi_list_devices(void) {
 /* ============================================================ */
 
 /* winmm calls us from its own thread via the callback function.
- * We translate to the same G_midi_interpret_* calls as midi_alsa.c. */
+ * Realtime messages use the hosted API; other messages use the firmware
+ * interpreters, matching midi_alsa.c. */
 
 static void CALLBACK midi_in_callback(HMIDIIN hMidiIn, UINT wMsg,
                                        DWORD_PTR dwInstance, DWORD_PTR dwParam1,
@@ -252,7 +252,7 @@ static void CALLBACK midi_in_callback(HMIDIIN hMidiIn, UINT wMsg,
 
     /* Realtime messages */
     if (status >= 0xF8) {
-        G_midi_interpret_REALTIME(status);
+        oct_send_midi_realtime(status);
         cyg_scheduler_unlock();
         return;
     }
