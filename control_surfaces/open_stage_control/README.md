@@ -68,8 +68,8 @@ open-stage-control \
   --load ./octopus.json
 ```
 
-The Nemo session requires a future Nemo host build; see
-[Future Nemo support](../../README.md#future-nemo-support).
+The Nemo session is not usable with the current Octopus-only host; see
+[Nemo sources](../../README.md#nemo-sources).
 
 The server opens a client window automatically.  To use a tablet/phone,
 point its browser at the server's HTTP address (shown in the launcher),

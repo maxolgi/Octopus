@@ -6,7 +6,7 @@ workspace that serves the HTML control surface (egui GUI + headless CLI).
 
 ## Firmware submodule
 
-The original firmware source lives in a git submodule at `firmware/` pointing to a fork of [genoqs-community/source](https://github.com/genoqs-community/source). It contains `OCT_OS/` (Octopus firmware) and `NEMO_OS/` (Nemo firmware). Five files are patched with `#ifdef __linux__` / `#ifdef _WIN32` guards via `patches/` (applied to the fork).
+The original firmware source lives in a git submodule at `firmware/` pointing to a fork of [genoqs-community/source](https://github.com/genoqs-community/source). It contains `OCT_OS/` (Octopus firmware) and `NEMO_OS/` (Nemo firmware). Three patches in `patches/` contain only general Octopus correctness fixes; host integration stays in the host code.
 
 **First-time clone:**
 ```bash
@@ -71,7 +71,7 @@ The engine is one-shot per process: `oct_engine_start()` initializes the firmwar
 
 - Standard: **gnu89** (not C99+). Many warnings suppressed: `-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-implicit-int -Wno-int-conversion`.
 - Cross-platform via `#ifdef _WIN32` / `#else` blocks throughout `src/`.
-- Nemo firmware is present, but there is no supported Nemo host build. Future integration steps and prior implementation references are in `README.md` ("Future Nemo support").
+- Nemo firmware is present in the submodule, but there is no supported Nemo host build or Nemo host build target.
 
 ## eCos compatibility shim
 
@@ -81,28 +81,15 @@ Key mappings: `cyg_thread_*` → pthread, `cyg_mbox_*` → pipe/ring-buffer, `cy
 
 **HANDLE conflict:** The firmware defines `HANDLE` as 5 (a display mode constant in `defs_general.h`). Windows code that needs the Win32 HANDLE type uses `void*` instead. Never `#include <windows.h>` in a file that also includes firmware headers without this awareness.
 
-## Firmware modifications (minimal, guarded)
+## Firmware modifications (correctness only)
 
-20 files modified from the original firmware, all via preprocessor guards. Patches are stored in `patches/` (files `01`–`05` are the core port patches, `06` covers Nemo build compat + additional Linux/Windows guards) and applied to the `firmware/` submodule (a fork of `genoqs-community/source`).
+Five firmware files contain general correctness fixes in three focused patches:
 
-**Core Linux/Windows port patches (`patches/01`–`05`):**
-1. `OCT_OS/_OCT_global/includes-declarations.h` — swaps eCos headers for `hal_linux.h`
-2. `OCT_OS/_OCT_init/Init_memory.h:638` — NULL guard in `PAGE_init()`
-3. `OCT_OS/_OCT_interrupts/cpu-load.c:16` — disables CPU load check on Linux/Windows
-4. `OCT_OS/_OCT_Player/play_MIDI.h:80` — `#ifdef __linux__` routes `MIDI_send()` to ALSA
-5. `OCT_OS/_OCT_Viewer/show_hwdriver.h:36` — `#ifndef __linux__` suppresses hardware `VIEWER_show_MIR()`
+1. `patches/01_init-memory.patch` — NULL guard in `PAGE_init()` and MIR initialization bounds derived from the array dimensions.
+2. `patches/02_mir-clear.patch` — clear MIR with `sizeof(MIR)` instead of the incorrect fixed byte count.
+3. `patches/03_keyboard-transpose.patch` — size and initialize the Octopus transpose event arrays so `ATTR_MIDITCH` stays in bounds.
 
-**Nemo preparation + additional port patches (`patches/06`)** — these are firmware compatibility patches, not an active Nemo host build:
-6. `OCT_OS/_OCT_global/defs_functions.h` — define `KEY/LED_RANDOMIZE` under `#ifdef NEMO`
-7. `OCT_OS/_OCT_global/includes-definitions.h` — add Nemo helper functions (`page_is_chain_follow`, `track_get_window_shift`) under `#ifdef NEMO`
-8. `OCT_OS/_OCT_init/OS_infrastructure.h` — wrap page refresh alarm creation in `#if !defined(__linux__) && !defined(_WIN32)`
-9. `OCT_OS/_OCT_interrupts/Intr_KEY_functions.h` — fix `memset(MIR, 0, 204)` → `memset(MIR, 0, sizeof(MIR))`
-10. `OCT_OS/_OCT_interrupts/Intr_TMR.h` — move MIDI clock to sequencer thread on Linux/Windows; add `g_tick_ns` precompute
-11–18. `OCT_OS/_OCT_exe_keys/key_GRID.h`, `key_MAP.h`, `key_PAGE_sel_NONE.h`, `key_PAGE_sel_NONE_BIRDSEYE.h`, `key_PAGE_sel_STEP.h`, `key_PAGE_sel_TRACK.h`, `key_STEP.h` — wrap `KEY_RANDOMIZE` cases in `#ifndef NEMO`; wrap `KEY_MIXTGT_USR1-4` in `#ifndef NEMO` (fixes duplicate case values)
-12. `OCT_OS/_OCT_interrupts/Intr_KEY_GRID.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
-13. `OCT_OS/_OCT_Player/play_functions.h`, `play_play.h` — minor whitespace
-
-When modifying firmware files, use `#ifdef __linux__` / `#ifdef _WIN32` / `#ifndef __linux__` guards, not unconditional edits. Generate patches with `diff -u` from the submodule root and store in `patches/`.
+These are candidates for future upstream PRs. Host integration is not part of the firmware patches: eCos includes resolve through `include/cyg/`, and the host MIR renderer is selected through `include/show_hwdriver.h` and the engine build flags. Generate patches with `diff -u` from the submodule root and store them in `patches/`.
 
 ## OSC protocol
 

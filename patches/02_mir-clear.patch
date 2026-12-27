@@ -1,0 +1,15 @@
+diff --git a/OCT_OS/_OCT_interrupts/Intr_KEY_functions.h b/OCT_OS/_OCT_interrupts/Intr_KEY_functions.h
+index 6990e8d..4bdcc29 100644
+--- a/OCT_OS/_OCT_interrupts/Intr_KEY_functions.h
++++ b/OCT_OS/_OCT_interrupts/Intr_KEY_functions.h
+@@ -533,9 +533,7 @@ void initMIR() {
+ //		}
+ //	}
+ 
+-	// unsigned char MIR [2][17][3];
+-	// 204 = 2 x 17 x 3
+-	memset( MIR, 0, 204);
++	memset( MIR, 0, sizeof(MIR));
+ 
+ }
+ 

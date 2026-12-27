@@ -37,12 +37,12 @@ git submodule update --init
 
 The original firmware source is a git submodule at `firmware/` (a fork of
 [genoqs-community/source](https://github.com/genoqs-community/source) with
-20 `#ifdef __linux__`/`_WIN32`/`NEMO` patches in `patches/`).
+three general correctness patches in `patches/`).
 
 The entire 65,000-line firmware compiles and runs on Linux via an eCos
 compatibility shim (`hal_linux.c`) that maps `cyg_*` APIs to pthreads, pipes,
-POSIX semaphores, and timerfd. No original firmware logic is modified (only
-20 minimal guarded patches for NULL safety, CPU-load stub, ALSA/winmm routing, and Nemo build compat).
+POSIX semaphores, and timerfd. Host integration stays in the host HAL, engine,
+and overlays; the firmware delta contains only general correctness fixes.
 
 ### Modules
 
@@ -172,47 +172,26 @@ make            # Octopus (10 tracks × 16 steps)
 make clean
 ```
 
-### Future Nemo support
+### Nemo sources
 
-The Nemo firmware and conditional patches are present, but the host currently
-builds Octopus only; `make NEMO=1` is not implemented. A future Nemo port needs
-to add `-DNEMO` and the `firmware/NEMO_OS` include paths to the Linux and
-Windows builds, use separate variant objects/output files, and select
-`_NEMO_global/NEMO_includes.h` from `src/engine.c`. It also needs the Nemo host
-guards for the HAL includes, shared `Runtime.h`, hardware MIR output, and
-size-based MIR initialization/clearing. The reverted integration commits
-`9d26d80` (Linux/host) and `fd33329` (Windows) provide a concrete reference;
-they are not active in this checkout.
+The upstream submodule contains `NEMO_OS/`, but this host builds Octopus only.
+There are no Nemo host build targets or Nemo-specific firmware patches.
 
 ## Modifications to Original Firmware
 
-20 files modified in the `firmware/` submodule (all minimal, guarded by `#ifdef`). Split across two patch files:
+Five firmware files contain general correctness fixes, split into three focused
+patches. These changes are candidates for future upstream PRs:
 
-### Core port — `patches/01`–`05`
+- `patches/01_init-memory.patch` — NULL guard in `PAGE_init()` and MIR
+  initialization bounds derived from the actual array dimensions.
+- `patches/02_mir-clear.patch` — clear MIR with `sizeof(MIR)` instead of the
+  incorrect fixed byte count.
+- `patches/03_keyboard-transpose.patch` — size and initialize the Octopus
+  transpose event arrays so `ATTR_MIDITCH` stays in bounds.
 
-- `includes-declarations.h` — swap eCos headers for `hal_linux.h`
-- `Init_memory.h` — NULL guard in `PAGE_init()` (ARM hardware masked this bug)
-- `cpu-load.c` — disable CPU load check on Linux/Windows (no hardware countdown timer)
-- `play_MIDI.h` — `#ifdef __linux__` routing `MIDI_send()` to ALSA
-- `show_hwdriver.h` — `#ifndef __linux__` suppressing hardware `VIEWER_show_MIR()`
-
-### Nemo preparation + additional — `patches/06`
-
-These patches prepare firmware compatibility; they do not make `make NEMO=1`
-a supported build.
-
-- `defs_functions.h` — define `KEY/LED_RANDOMIZE` under `#ifdef NEMO`
-- `includes-definitions.h` — add Nemo helper functions under `#ifdef NEMO`
-- `OS_infrastructure.h` — wrap alarm creation in `#if !linux && !_WIN32`
-- `Intr_KEY_functions.h` — fix `memset(MIR, 0, 204)` → `sizeof(MIR)`
-- `Intr_TMR.h` — move MIDI clock to sequencer thread; add `g_tick_ns` precompute
-- `key_GRID.h`, `key_MAP.h`, `key_STEP.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
-- `key_PAGE_sel_NONE.h` — wrap `KEY_MIXTGT_USR1–4` in `#ifndef NEMO` (fixes duplicate case values)
-- `key_PAGE_sel_NONE_BIRDSEYE.h`, `key_PAGE_sel_STEP.h`, `key_PAGE_sel_TRACK.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
-- `Intr_KEY_GRID.h` — wrap `KEY_RANDOMIZE` in `#ifndef NEMO`
-- `play_functions.h`, `play_play.h` — minor whitespace
-
-Patches are stored in `patches/`. See `scripts/setup-firmware.sh` for fork setup.
+Host integration is not part of these patches. The eCos headers are supplied by
+`include/cyg/`, and the host MIR renderer is selected by `include/show_hwdriver.h`
+and the engine build flags. See `scripts/setup-firmware.sh` for fork setup.
 
 ## License
 

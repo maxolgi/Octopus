@@ -1,17 +1,3 @@
-diff --git a/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h b/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h
-index 9083bf7..a4d2d08 100644
---- a/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h
-+++ b/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h
-@@ -973,6 +973,9 @@ void init_track_event_offsets( Trackstruct* target_track ){
- 		}
- 		#endif
- 	}
-+#ifdef FEATURE_ENABLE_KEYBOARD_TRANSPOSE
-+	target_track->event_offset[ATTR_MIDITCH] = 0;
-+#endif
- }
- 
- // Init the event offsets for the page
 diff --git a/OCT_OS/_OCT_exe_keys/key_functions.h b/OCT_OS/_OCT_exe_keys/key_functions.h
 index 28c91b4..cfceec3 100644
 --- a/OCT_OS/_OCT_exe_keys/key_functions.h

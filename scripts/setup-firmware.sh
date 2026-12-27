@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # setup-firmware.sh — Prepare a forked genoqs-community/source repo with
-# the 5 Linux/Windows port patches, then add it as a submodule.
+# the Octopus firmware correctness patches, then add it as a submodule.
 #
 # Prerequisites:
 #   1. Fork https://github.com/genoqs-community/source on GitHub
@@ -10,8 +10,8 @@
 #   ./scripts/setup-firmware.sh git@github.com:YOURUSER/source.git
 #
 # What this does:
-#   - Clones your fork to a temp directory
-#   - Applies the 5 patches from patches/
+#   - Clones your fork and checks out the upstream Octopus base
+#   - Applies the three correctness patches from patches/
 #   - Commits and pushes to your fork
 #   - Adds the fork as a git submodule at firmware/
 #
@@ -27,16 +27,20 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 PATCH_DIR="$REPO_DIR/patches"
+BASE_COMMIT="a90d2b9b34bbe1d3a7672fb9feabc0c0b4a67f1b"
 
-echo "=== Linux/Windows port firmware setup ==="
+mkdir -p "$REPO_DIR/.tmp"
+
+echo "=== Octopus firmware correctness setup ==="
 echo "Fork URL: $FORK_URL"
 echo ""
 
-# Clone fork to temp dir
-TMPDIR=$(mktemp -d)
+# Clone fork to a repo-local temp dir and restore the upstream base.
+TMPDIR=$(mktemp -d "$REPO_DIR/.tmp/firmware-setup.XXXXXX")
 echo "Cloning fork to $TMPDIR ..."
 git clone "$FORK_URL" "$TMPDIR"
 cd "$TMPDIR"
+git checkout "$BASE_COMMIT"
 
 # Apply patches
 echo ""
@@ -50,14 +54,11 @@ done
 echo ""
 echo "Committing patched firmware..."
 git add -A
-git commit -m "Apply Linux/Windows port patches
+git commit -m "Apply Octopus firmware correctness fixes
 
-5 files modified with #ifdef __linux__ / _WIN32 guards:
-- includes-declarations.h: swap eCos headers for hal_linux.h
-- Init_memory.h: NULL guard in PAGE_init()
-- cpu-load.c: disable CPU load check on Linux/Windows
-- play_MIDI.h: route MIDI_send() to ALSA/winmm backend
-- show_hwdriver.h: suppress hardware VIEWER_show_MIR()
+- Init_memory.h: NULL guard in PAGE_init() and dimension-based MIR bounds
+- Intr_KEY_functions.h: clear MIR using sizeof(MIR)
+- Runtime.h, Track.h, key_functions.h: bound Octopus transpose event arrays
 "
 
 echo ""
@@ -87,7 +88,7 @@ git add firmware .gitmodules
 echo ""
 echo "=== Done ==="
 echo "The firmware submodule is ready at firmware/"
-echo "OCT_OS/ and NEMO_OS/ are inside firmware/"
+echo "Octopus firmware is inside firmware/OCT_OS/; the host builds Octopus only."
 echo ""
 echo "Next: commit the submodule reference:"
 echo "  git commit -m 'Add firmware submodule (genoqs-community/source fork)'"
