@@ -1,0 +1,68 @@
+diff --git a/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h b/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h
+index 9083bf7..a4d2d08 100644
+--- a/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h
++++ b/NEMO_OS/_NEMO_exe_keys/NEMO_key_functions.h
+@@ -973,6 +973,9 @@ void init_track_event_offsets( Trackstruct* target_track ){
+ 		}
+ 		#endif
+ 	}
++#ifdef FEATURE_ENABLE_KEYBOARD_TRANSPOSE
++	target_track->event_offset[ATTR_MIDITCH] = 0;
++#endif
+ }
+ 
+ // Init the event offsets for the page
+diff --git a/OCT_OS/_OCT_exe_keys/key_functions.h b/OCT_OS/_OCT_exe_keys/key_functions.h
+index 28c91b4..cfceec3 100644
+--- a/OCT_OS/_OCT_exe_keys/key_functions.h
++++ b/OCT_OS/_OCT_exe_keys/key_functions.h
+@@ -963,6 +963,9 @@ void init_track_event_offsets( Trackstruct* target_track ){
+ 		}
+ 		#endif
+ 	}
++#ifdef FEATURE_ENABLE_KEYBOARD_TRANSPOSE
++	target_track->event_offset[ATTR_MIDITCH] = 0;
++#endif
+ }
+ 
+ // Init the event offsets for the page
+diff --git a/OCT_OS/_OCT_objects/Runtime.h b/OCT_OS/_OCT_objects/Runtime.h
+index 46bfa4d..11b0c18 100644
+--- a/OCT_OS/_OCT_objects/Runtime.h
++++ b/OCT_OS/_OCT_objects/Runtime.h
+@@ -27,6 +27,12 @@
+ 
+ #include "../_OCT_global/includes-declarations.h"
+ 
++#ifdef FEATURE_ENABLE_KEYBOARD_TRANSPOSE
++#define TRACK_NROF_EVENT_ATTRIBUTES (ATTR_MIDITCH + 1)
++#else
++#define TRACK_NROF_EVENT_ATTRIBUTES TRACK_NROF_ATTRIBUTES
++#endif
++
+ 
+ // ===============================================================================================
+ // 	                                      DECLARATIONS ONLY!
+@@ -294,8 +300,8 @@ typedef struct trackstruct {
+ 	unsigned char MCC_factor;
+ 
+ 	// Event offset and range (max) values for the track - acting on the factors
+-	unsigned char event_offset	[ TRACK_NROF_ATTRIBUTES ];
+-	unsigned char event_max		[ TRACK_NROF_ATTRIBUTES ];
++	unsigned char event_offset	[ TRACK_NROF_EVENT_ATTRIBUTES ];
++	unsigned char event_max		[ TRACK_NROF_EVENT_ATTRIBUTES ];
+ 
+ 	// Each track has a TTC enabling it to basically run its own clock.
+ 	unsigned char TTC;
+diff --git a/OCT_OS/_OCT_objects/Track.h b/OCT_OS/_OCT_objects/Track.h
+index 2228fb8..242ed3d 100644
+--- a/OCT_OS/_OCT_objects/Track.h
++++ b/OCT_OS/_OCT_objects/Track.h
+@@ -61,6 +61,7 @@ void Track_soft_init( Trackstruct* target_track ){
+ 	target_track->attr_EMISC		= 0;
+ 	target_track->attr_STATUS		= TRACK_DEF_MIDITCH;
+ 	target_track->attr_GST 			= TRACK_DEF_PITCH;
++	target_track->event_offset[ATTR_MIDITCH] = 0;
+ 	#endif
+ 	
+ 	#ifdef FEATURE_ENABLE_SONG_UPE
