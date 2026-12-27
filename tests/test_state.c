@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <pthread.h>
 
 static int failures = 0;
 
@@ -115,6 +116,34 @@ static void test_roundtrip(void) {
     unlink(path);
 }
 
+static void *state_save_worker(void *arg) {
+    int i;
+    (void)arg;
+    for (i = 0; i < 10; i++)
+        save_state("build/test_state_concurrent.bin");
+    return NULL;
+}
+
+static void test_concurrent_saves(void) {
+    const char *path = "build/test_state_concurrent.bin";
+    pthread_t threads[4];
+    int i;
+
+    unlink(path);
+    unlink("build/test_state_concurrent.bin.tmp");
+    for (i = 0; i < 4; i++) {
+        if (pthread_create(&threads[i], NULL, state_save_worker, NULL) != 0)
+            exit(2);
+    }
+    for (i = 0; i < 4; i++) pthread_join(threads[i], NULL);
+
+    g_oct_state_loaded = 0;
+    load_state(path);
+    check(g_oct_state_loaded, "concurrent saves produced an invalid state file");
+    unlink(path);
+    unlink("build/test_state_concurrent.bin.tmp");
+}
+
 static void test_atomic_failure(void) {
     const char *path = "build/test_state_atomic.bin";
     const char *tmp = "build/test_state_atomic.bin.tmp";
@@ -162,6 +191,7 @@ int main(void) {
     test_valid_page();
     test_invalid_pages();
     test_roundtrip();
+    test_concurrent_saves();
     test_atomic_failure();
 
     if (failures) {

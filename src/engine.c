@@ -337,16 +337,22 @@ static int write_state_record(FILE *f, const char *tag, const card8 *buf, unsign
            fwrite(buf, 1, sz, f) == sz;
 }
 
+typedef struct {
+    GridPersistentV2 grid;
+    PagePersistentV2 pages[MAX_NROF_PAGES];
+} state_snapshot_t;
+
+/* Serialize file I/O because every save uses the same temporary path. */
+static pthread_mutex_t state_save_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 void save_state(const char *filepath) {
     FILE *f = NULL;
     char *tmp_path;
+    state_snapshot_t *snapshot;
     size_t path_len;
     int ok = 1;
     int temp_created = 0;
     unsigned int p;
-    unsigned sz;
-    card8 gridBuf[sizeof(GridPersistentV2)];
-    card8 pageBuf[sizeof(PagePersistentV2)];
 
     extern void PersPageExport(const Pagestruct*, card8*, size_t);
     extern void PersGridExport(card8*, size_t);
@@ -361,7 +367,25 @@ void save_state(const char *filepath) {
     memcpy(tmp_path, filepath, path_len);
     memcpy(tmp_path + path_len, ".tmp", 5);
 
+    snapshot = malloc(sizeof(*snapshot));
+    if (!snapshot) {
+        fprintf(stderr, "save_state: cannot allocate state snapshot\n");
+        free(tmp_path);
+        return;
+    }
+    memset(snapshot, 0, sizeof(*snapshot));
+
+    /* Export live firmware state under the scheduler lock, then write only
+     * the owned snapshot after releasing it. */
     cyg_scheduler_lock();
+    PersGridExport((card8 *)&snapshot->grid, sizeof(snapshot->grid));
+    for (p = 0; p < MAX_NROF_PAGES; p++) {
+        PersPageExport(&Page_repository[p], (card8 *)&snapshot->pages[p],
+                       sizeof(snapshot->pages[p]));
+    }
+    cyg_scheduler_unlock();
+
+    pthread_mutex_lock(&state_save_mutex);
     f = fopen(tmp_path, "wb");
     if (!f) {
         ok = 0;
@@ -369,19 +393,15 @@ void save_state(const char *filepath) {
     }
     temp_created = 1;
 
-    memset(gridBuf, 0, sizeof(gridBuf));
-    PersGridExport(gridBuf, sizeof(GridPersistentV2));
-    sz = sizeof(GridPersistentV2);
-    if (!write_state_record(f, "GRID", gridBuf, sz)) {
+    if (!write_state_record(f, "GRID", (const card8 *)&snapshot->grid,
+                            sizeof(snapshot->grid))) {
         ok = 0;
         goto done;
     }
 
     for (p = 0; p < MAX_NROF_PAGES; p++) {
-        memset(pageBuf, 0, sizeof(pageBuf));
-        PersPageExport(&Page_repository[p], pageBuf, sizeof(PagePersistentV2));
-        sz = sizeof(PagePersistentV2);
-        if (!write_state_record(f, "PAGE", pageBuf, sz)) {
+        if (!write_state_record(f, "PAGE", (const card8 *)&snapshot->pages[p],
+                                sizeof(snapshot->pages[p]))) {
             ok = 0;
             goto done;
         }
@@ -408,8 +428,9 @@ done:
         fprintf(stderr, "save_state: saved %u pages + grid to '%s'\n",
                 MAX_NROF_PAGES, filepath);
     }
-    cyg_scheduler_unlock();
+    free(snapshot);
     free(tmp_path);
+    pthread_mutex_unlock(&state_save_mutex);
 }
 
 int g_oct_state_loaded = 0;

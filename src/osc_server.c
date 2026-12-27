@@ -332,7 +332,7 @@ static int lookup_name(const name_entry_t *table, const char *name) {
 #define OSC_BIRDSEYE       2
 #define OSC_INTERACTIVE    1
 
-static void handle_key_press(int keyNdx, int press) {
+static void handle_key_press(int keyNdx, int press, int *save_requested) {
     if (keyNdx <= 0 || keyNdx > OSC_KEY_MAX) return;
     if (press != KEY_PRESS && press != KEY_RELEASE) return;
 
@@ -348,10 +348,10 @@ static void handle_key_press(int keyNdx, int press) {
         executeKey(keyNdx);
 
         /* GRID+PGM save: firmware wrote to in-memory flash via executeKey above.
-         * Also persist to disk so state survives restart. */
+         * The dispatcher persists after releasing the scheduler lock. */
         if (keyNdx == 242 && G_zoom_level == OSC_ZOOM_GRID
             && MODE_OBJECT_SELECTION == OSC_BIRDSEYE && G_run_bit == 0) {
-            save_state(g_oct_state_path);
+            *save_requested = 1;
         }
     } else {
         G_pressed_keys[keyNdx] = 0;
@@ -379,13 +379,13 @@ static void handle_rotary(int rotNdx, int dir) {
 }
 
 /* Dispatch a parsed OSC message to the appropriate firmware function */
-static void osc_dispatch(const osc_message_t *msg) {
+static void osc_dispatch(const osc_message_t *msg, int *save_requested) {
     /* /key/<NAME> <press> — name-based key press */
     if (strncmp(msg->address, "/key/", 5) == 0) {
         int keyNdx = lookup_name(key_name_table, msg->address + 5);
         if (keyNdx < 0) return;
         int press = osc_arg_int(msg, 0, 1);
-        handle_key_press(keyNdx, press);
+        handle_key_press(keyNdx, press, save_requested);
         return;
     }
 
@@ -402,7 +402,7 @@ static void osc_dispatch(const osc_message_t *msg) {
     if (strcmp(msg->address, "/key") == 0) {
         int keyNdx = osc_arg_index(msg, 0);
         int press = osc_arg_int(msg, 1, 1);
-        handle_key_press(keyNdx, press);
+        handle_key_press(keyNdx, press, save_requested);
         return;
     }
 
@@ -488,7 +488,7 @@ static void osc_dispatch(const osc_message_t *msg) {
 
     /* /octopus/save — save state to octopus_state.bin (engine keeps running) */
     if (strcmp(msg->address, "/save") == 0) {
-        save_state(g_oct_state_path);
+        *save_requested = 1;
         return;
     }
 
@@ -518,13 +518,15 @@ static void osc_dispatch(const osc_message_t *msg) {
  * scheduler lock to protect firmware globals. */
 static void osc_dispatch_buffer(const unsigned char *buf, int len) {
     osc_message_t msg;
+    int save_requested = 0;
     if (osc_parse(buf, len, &msg) == 0) {
         if (strncmp(msg.address, "/octopus/", 9) == 0) {
             memmove(msg.address, msg.address + 8, strlen(msg.address + 8) + 1);
         }
         cyg_scheduler_lock();
-        if (oct_engine_running()) osc_dispatch(&msg);
+        if (oct_engine_running()) osc_dispatch(&msg, &save_requested);
         cyg_scheduler_unlock();
+        if (save_requested) save_state(g_oct_state_path);
     }
 }
 
