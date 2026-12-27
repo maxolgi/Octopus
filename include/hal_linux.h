@@ -220,13 +220,14 @@ typedef struct {
 /* HAL_WRITE_UINT32 — no-op (hardware register write) */
 #define HAL_WRITE_UINT32(addr, val)   do { (void)(addr); (void)(val); } while(0)
 
-/* HAL_READ_UINT32 — for the timer countdown register (E7T_TCNT1), return the
- * start value so that cpu_load_measure() computes 0% load.
- * For all other addresses, return 0. */
+/* Emulate Timer1's data and countdown registers for CPU-load measurement. */
 extern unsigned int hal_cpu_load_timer_start;
+unsigned int hal_cpu_load_timer_read(void);
+void hal_cpu_load_timer_reset(unsigned int start);
 #define HAL_READ_UINT32(addr, val)    do { \
     (void)(addr); \
-    (val) = ((addr) == 0x0C /*E7T_TCNT1*/) ? hal_cpu_load_timer_start : 0; \
+    (val) = ((addr) == E7T_TCNT1) ? hal_cpu_load_timer_read() : \
+            ((addr) == E7T_TDATA1) ? hal_cpu_load_timer_start : 0; \
 } while(0)
 
 /* HAL_CLOCK_READ — returns monotonic nanoseconds / 100 (rough tick count) */

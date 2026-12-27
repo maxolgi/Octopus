@@ -96,6 +96,8 @@ void midi_list_devices(void) {
 #define ALSA_MIDI_CLOCK     3
 #define ALSA_MIDI_BENDER    4
 #define ALSA_MIDI_PRESSURE  6
+#define ALSA_MIDI_START     0xFA
+#define ALSA_MIDI_STOP      0xFC
 
 #define ALSA_MIDICLOCK_CLOCK     0xF8
 #define ALSA_MIDICLOCK_START     0xFA
@@ -310,18 +312,46 @@ void midi_continue_queue(void) {
 }
 
 void midi_send_event(int type, int val0, int val1, int val2, unsigned int timestamp) {
+    snd_seq_event_t ev;
+    int port;
+    int channel;
+    int output_port;
+    int output;
+    int clock_type;
+
     if (g_oct_midi_tap) g_oct_midi_tap(type, val0, val1, val2);
 
     if (!seq_handle) return;
 
-    snd_seq_event_t ev;
-    snd_seq_ev_clear(&ev);
+    if (type == ALSA_MIDI_CLOCK) {
+        switch (val0) {
+            case ALSA_MIDICLOCK_CLOCK:   clock_type = SND_SEQ_EVENT_CLOCK; break;
+            case ALSA_MIDICLOCK_START:   clock_type = SND_SEQ_EVENT_START; break;
+            case ALSA_MIDICLOCK_CONTINUE: clock_type = SND_SEQ_EVENT_CONTINUE; break;
+            case ALSA_MIDICLOCK_STOP:    clock_type = SND_SEQ_EVENT_STOP; break;
+            default: return;
+        }
 
-    int port = out_port_a;
-    int channel = val0;
+        /* Firmware clock messages are queued on both UARTs. */
+        for (output_port = 0; output_port < 2; output_port++) {
+            output = output_port == 0 ? out_port_a : out_port_b;
+            if (output < 0) continue;
+            snd_seq_ev_clear(&ev);
+            ev.type = clock_type;
+            snd_seq_ev_set_source(&ev, output);
+            snd_seq_ev_set_subs(&ev);
+            snd_seq_ev_set_direct(&ev);
+            snd_seq_event_output_direct(seq_handle, &ev);
+        }
+        return;
+    }
+
+    port = out_port_a;
+    channel = val0;
 
     if (type == ALSA_MIDI_NOTE || type == ALSA_MIDI_PGMCH || type == ALSA_MIDI_CC ||
-        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE) {
+        type == ALSA_MIDI_BENDER || type == ALSA_MIDI_PRESSURE ||
+        type == ALSA_MIDI_START || type == ALSA_MIDI_STOP) {
 
         if (val0 > 16 && val0 <= 32) {
             port = out_port_b;
@@ -337,6 +367,7 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
         else channel = 0;
     }
 
+    snd_seq_ev_clear(&ev);
     snd_seq_ev_set_source(&ev, port);
     snd_seq_ev_set_subs(&ev);
     snd_seq_ev_set_direct(&ev);
@@ -358,15 +389,13 @@ void midi_send_event(int type, int val0, int val1, int val2, unsigned int timest
         case ALSA_MIDI_PRESSURE:
             snd_seq_ev_set_chanpress(&ev, channel, val1);
             break;
-        case ALSA_MIDI_CLOCK:
-            switch (val0) {
-                case ALSA_MIDICLOCK_CLOCK:  ev.type = SND_SEQ_EVENT_CLOCK; break;
-                case ALSA_MIDICLOCK_START:  ev.type = SND_SEQ_EVENT_START; break;
-                case ALSA_MIDICLOCK_CONTINUE: ev.type = SND_SEQ_EVENT_CONTINUE; break;
-                case ALSA_MIDICLOCK_STOP:   ev.type = SND_SEQ_EVENT_STOP; break;
-            }
-            /* Send MIDI clock out immediately. */
-            snd_seq_event_output_direct(seq_handle, &ev);
+        case ALSA_MIDI_START:
+            ev.type = SND_SEQ_EVENT_START;
+            break;
+        case ALSA_MIDI_STOP:
+            ev.type = SND_SEQ_EVENT_STOP;
+            break;
+        default:
             return;
     }
 

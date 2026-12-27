@@ -6,6 +6,33 @@
  * binary (engine_main.c) and the hosted Rust GUI/CLI (via FFI).
  */
 
+#include "hal_linux.h"
+
+static cyg_bool host_midi_mbox_tryput(cyg_handle_t handle, void *item);
+static void host_firmware_midi_send_event(int type, int val0, int val1, int val2,
+                                          unsigned int timestamp);
+
+extern cyg_handle_t page_refreshAlarm_hdl;
+extern cyg_alarm page_refreshAlarm_obj;
+extern void page_refreshAlarm_handler(cyg_handle_t, cyg_addrword_t);
+
+/* The host renderer owns periodic page refresh and blinking. Skip only
+ * the alarm pristine firmware creates; patched firmware leaves it cleared. */
+static void host_cyg_alarm_initialize(cyg_handle_t handle,
+                                      cyg_tick_count_t trigger,
+                                      cyg_tick_count_t interval) {
+    if (page_refreshAlarm_obj.handler == page_refreshAlarm_handler &&
+        handle == page_refreshAlarm_hdl)
+        return;
+    cyg_alarm_initialize(handle, trigger, interval);
+}
+
+/* Intercept firmware MIDI output; other mailboxes retain the HAL
+ * implementation. */
+#define cyg_mbox_tryput host_midi_mbox_tryput
+#define midi_send_event host_firmware_midi_send_event
+#define cyg_alarm_initialize host_cyg_alarm_initialize
+
 /* Pull in the entire firmware — same include chain as original main.c. */
 #include "_OCT_global/includes.h"
 #include "_OCT_global/flash-block.h"
@@ -18,7 +45,26 @@
 #include "_OCT_objects/Phrase.c"
 #include "_OCT_objects/Phrase-presets.c"
 #include "_OCT_global/flash-block.c"
+#define cpu_load_reset firmware_cpu_load_reset
+#define cpu_load_at_max firmware_cpu_load_at_max
 #include "_OCT_interrupts/cpu-load.c"
+#undef cpu_load_at_max
+#undef cpu_load_reset
+
+#undef cyg_mbox_tryput
+#undef midi_send_event
+#undef cyg_alarm_initialize
+
+/* Re-arm the host timer with the firmware reset and retain the pristine
+ * overload threshold instead of the firmware's host stub. */
+void cpu_load_reset(unsigned int timerStartTicks, unsigned int timerPeriodTicks) {
+    firmware_cpu_load_reset(timerStartTicks, timerPeriodTicks);
+    hal_cpu_load_timer_reset(timerStartTicks);
+}
+
+int cpu_load_at_max(void) {
+    return (G_cpu_load_perc >= 85);
+}
 
 #include "engine_api.h"
 
@@ -27,6 +73,78 @@
 #ifndef _WIN32
 #include <sys/mman.h>
 #endif
+
+static int host_midi_output_ready = 0;
+
+/* The host sequencer is the sole sender of MIDI clock pulses. Firmware
+ * START/STOP and all other MIDI messages retain their normal path. */
+static void host_firmware_midi_send_event(int type, int val0, int val1, int val2,
+                                          unsigned int timestamp) {
+    if (type == MIDI_CLOCK && val0 == MIDICLOCK_CLOCK)
+        return;
+    midi_send_event(type, val0, val1, val2, timestamp);
+}
+
+static void host_send_midi_clock(void) {
+    midi_send_event(MIDI_CLOCK, MIDICLOCK_CLOCK, 0, 0, G_MIDI_timestamp);
+}
+
+/* MIDI_send has already selected the UART and adjusted UART1 channels. */
+static cyg_bool host_midi_mbox_tryput(cyg_handle_t handle, void *item) {
+    unsigned int message;
+    unsigned int type;
+    unsigned int val0;
+    unsigned int val1;
+    unsigned int val2;
+    int uart1;
+
+    if (!host_midi_output_ready)
+        return cyg_mbox_tryput(handle, item);
+
+    /* Virtual channels use these globals only in G_midi_interpret_VIRTUAL. */
+    if (item == &G_status_byte || item == &G_data_byte1 || item == &G_data_byte2) {
+        if (item == &G_status_byte) {
+            message = G_out_MIDI[G_out_MIDI_ndx];
+            type = (message >> 24) & 0xFF;
+            val0 = ((message >> 16) & 0xFF) + 32;
+            val1 = (message >> 8) & 0xFF;
+            val2 = message & 0xFF;
+            midi_send_event(type, val0, val1, val2, G_MIDI_timestamp);
+        }
+        return 1;
+    }
+
+    if (handle != UART0_OUT_mbox_handle && handle != UART1_OUT_mbox_handle)
+        return cyg_mbox_tryput(handle, item);
+
+    message = *(unsigned int *)item;
+    type = (message >> 24) & 0xFF;
+    val0 = (message >> 16) & 0xFF;
+    val1 = (message >> 8) & 0xFF;
+    val2 = message & 0xFF;
+    uart1 = handle == UART1_OUT_mbox_handle;
+
+    /* Track transport is queued as a bare START/STOP status byte. */
+    if (message == MIDI_START || message == MIDI_STOP) {
+        midi_send_event(message & 0xFF, uart1 ? 17 : 1, 0, 0,
+                        G_MIDI_timestamp);
+        return 1;
+    }
+
+    if (type == MIDI_CLOCK) {
+        /* The host sends clock pulses directly; firmware only sends other
+         * realtime messages through this mailbox path. */
+        if (val0 == MIDICLOCK_CLOCK)
+            return 1;
+        if (!uart1)
+            midi_send_event(type, val0, val1, val2, G_MIDI_timestamp);
+        return 1;
+    }
+
+    if (uart1) val0 += 16;
+    midi_send_event(type, val0, val1, val2, G_MIDI_timestamp);
+    return 1;
+}
 
 /* ============================================================ */
 /* Sequencer thread — replaces Timer1 ISR + driveSequencer      */
@@ -47,9 +165,9 @@ oct_midi_cb_t g_oct_midi_tap = NULL;
 /* State file path (may be overridden by opts) */
 char g_oct_state_path[512] = "octopus_state.bin";
 
-/* Precomputed nanoseconds per 48-PPQN tick. Updated by
- * G_TIMER_REFILL_update() whenever G_master_tempo changes.
- * Read by the sequencer thread hot loop to avoid FP division. */
+/* Firmware variants may precompute this value. Host timing uses the
+ * authoritative G_TIMER_REFILL refill directly, which pristine firmware
+ * updates on startup and every tempo change. Timer1 runs at 50 MHz. */
 volatile long g_tick_ns = 0;
 
 static void *sequencer_thread_func(void *arg) {
@@ -111,7 +229,7 @@ static void *sequencer_thread_func(void *arg) {
     QueryPerformanceCounter(&qpc_next);
 
     while (sequencer_running) {
-        long add_ns = g_tick_ns;
+        long add_ns = (long)G_TIMER_REFILL * 20L;
 
         /* Advance to the next absolute deadline (in QPC ticks) */
         long long add_qpc = (long long)((double)add_ns * qpc_freq.QuadPart / 1e9 + 0.5);
@@ -136,8 +254,8 @@ static void *sequencer_thread_func(void *arg) {
     clock_gettime(CLOCK_MONOTONIC, &next);
 
     while (sequencer_running) {
-        /* Read precomputed tick interval (avoids FP division in hot loop). */
-        long add_ns = g_tick_ns;
+        /* Timer1 runs at 50 MHz; firmware updates the refill on tempo changes. */
+        long add_ns = (long)G_TIMER_REFILL * 20L;
 
         /* Advance to the next absolute deadline */
         next.tv_sec  += (time_t)(add_ns / 1000000000L);
@@ -164,27 +282,15 @@ static void *sequencer_thread_func(void *arg) {
                  (now.tv_sec == next.tv_sec && now.tv_nsec < next.tv_nsec));
 #endif
 
-        /* Send MIDI clock BEFORE acquiring the scheduler lock.
-         *
-         * The clock byte (0xF8) is the most timing-critical output.
-         * Sending it here — immediately after the busy-wait completes —
-         * eliminates jitter from mutex contention with the render thread
-         * (60 Hz Page_full_refresh) and OSC input thread, both of which
-         * acquire the same scheduler mutex.
-         *
-         * G_TTC_abs_value and G_clock_source are single-value reads
-         * (atomic on x86_64). driveSequencer() will update G_TTC_abs_value
-         * to the same next_ttc value, so they stay in sync.
-         *
-         * The firmware's own clock send (Intr_TMR.h) is skipped on Linux
-         * via #ifndef __linux__. In EXT clock mode no clock is sent here:
-         * the sequencer is driven by oct_send_midi_realtime(), which
-         * echoes incoming clocks when passthrough is on. */
+        /* Send the host clock pulse before taking the scheduler lock so
+         * render and OSC contention cannot delay it. Firmware's duplicate
+         * pulse is filtered at the MIDI boundary. EXT mode is driven and
+         * echoed by oct_send_midi_realtime() when passthrough is enabled. */
         {
             unsigned char next_ttc = (G_TTC_abs_value % 12) + 1;
             if (next_ttc % 2 == 1) {
                 if (G_clock_source == INT) {
-                    MIDI_send(MIDI_CLOCK, MIDICLOCK_CLOCK, 0, 0);
+                    host_send_midi_clock();
                 }
             }
         }
@@ -194,6 +300,7 @@ static void *sequencer_thread_func(void *arg) {
             /* EXT mode: the sequencer advances on injected clock pulses
              * (oct_send_midi_realtime), like Timer1_DSR does nothing on
              * external clock in the original firmware. */
+            cpu_load_reset(G_TIMER_REFILL, G_TIMER_REFILL);
             driveSequencer();
         }
         cyg_scheduler_unlock();
@@ -449,6 +556,7 @@ int oct_engine_start(const oct_engine_opts_t *opts) {
 
     /* Initialize mailboxes and mutexes */
     init_mailboxes();
+    host_midi_output_ready = 1;
     init_muxes();
 
     /* Initialize sem_readKeys before init_alarms (TV alarm posts to it) */
@@ -562,7 +670,7 @@ static void oct_ext_clock_pulse(void) {
 
     /* Echo to MIDI out when slaved with passthrough (firmware behavior) */
     if (MIDICLOCK_PASSTHROUGH == TRUE) {
-        MIDI_send(MIDI_CLOCK, MIDICLOCK_CLOCK, 0, 0);
+        host_send_midi_clock();
     }
 
     /* Tempo: same 8-pulse averaging as MIDI_IN_interpreter.h */
@@ -591,6 +699,7 @@ static void oct_ext_clock_pulse(void) {
 
     /* Drive the sequencer: 2 internal ticks per MIDI clock byte. The caller
      * holds the scheduler lock and has checked that the engine is running. */
+    cpu_load_reset(G_TIMER_REFILL, G_TIMER_REFILL);
     driveSequencer();
     driveSequencer();
 }

@@ -17,9 +17,43 @@
 int hal_debug_enabled = 0;
 unsigned long long hal_clock_counter = 0;
 
-/* CPU load timer start value — used by HAL_READ_UINT32 to simulate a
- * countdown timer that hasn't counted down much (0% CPU load) */
-unsigned int hal_cpu_load_timer_start = 0;
+/* Timer1 runs at 50 MHz. Count down from the last reset and saturate at
+ * zero; the firmware's overload threshold remains the policy. */
+unsigned int hal_cpu_load_timer_start = 1;
+static unsigned long long hal_cpu_load_timer_reset_ns = 0;
+static int hal_cpu_load_timer_initialized = 0;
+
+static unsigned long long hal_cpu_load_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned long long)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+}
+
+void hal_cpu_load_timer_reset(unsigned int start) {
+    hal_cpu_load_timer_start = start;
+    hal_cpu_load_timer_reset_ns = hal_cpu_load_now_ns();
+    hal_cpu_load_timer_initialized = 1;
+}
+
+unsigned int hal_cpu_load_timer_read(void) {
+    unsigned long long now;
+    unsigned long long elapsed;
+
+    if (!hal_cpu_load_timer_initialized) {
+        hal_cpu_load_timer_reset(hal_cpu_load_timer_start);
+        return hal_cpu_load_timer_start;
+    }
+
+    now = hal_cpu_load_now_ns();
+    if (now <= hal_cpu_load_timer_reset_ns)
+        return hal_cpu_load_timer_start;
+
+    /* One 50 MHz tick is 20 ns. */
+    elapsed = (now - hal_cpu_load_timer_reset_ns) / 20ULL;
+    if (elapsed >= hal_cpu_load_timer_start)
+        return 0;
+    return hal_cpu_load_timer_start - (unsigned int)elapsed;
+}
 
 /* In-memory flash buffer — replaces raw memory-mapped flash.
  * MY_FLASH_BASE is 0x01900000 in the firmware. We allocate a flat buffer
