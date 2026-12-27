@@ -49,12 +49,12 @@ static void hal_flash_ensure_init(void) {
 /* Translate the firmware's source/dest pointers (which are MY_FLASH_BASE + offset)
  * into our in-memory buffer offsets.
  */
-static unsigned char *hal_flash_xlate(void *firmware_ptr) {
-    hal_flash_ensure_init();
-    unsigned long long fw_addr = (unsigned long long)(unsigned char *)firmware_ptr;
-    unsigned long long base_addr = 0x01900000ULL;
-    unsigned long long offset;
+static unsigned char *hal_flash_xlate(void *firmware_ptr, unsigned int len) {
+    uintptr_t fw_addr = (uintptr_t)firmware_ptr;
+    uintptr_t base_addr = (uintptr_t)0x01900000;
+    uintptr_t offset;
 
+    hal_flash_ensure_init();
     if (fw_addr >= base_addr) {
         offset = fw_addr - base_addr;
     } else {
@@ -62,9 +62,10 @@ static unsigned char *hal_flash_xlate(void *firmware_ptr) {
         offset = fw_addr;
     }
 
-    if (offset >= HAL_FLASH_SIZE) {
-        fprintf(stderr, "hal_linux: WARNING: flash access out of bounds: offset=%llu\n", offset);
-        return hal_flash_base;
+    if (offset >= HAL_FLASH_SIZE || len > HAL_FLASH_SIZE - offset) {
+        fprintf(stderr, "hal_linux: WARNING: flash access out of bounds: offset=%llu len=%u\n",
+                (unsigned long long)offset, len);
+        return NULL;
     }
     return hal_flash_base + offset;
 }
@@ -75,23 +76,27 @@ static unsigned char *hal_flash_xlate(void *firmware_ptr) {
  * the 4-byte unsigned int by 4 bytes, smashing the stack. Write through as
  * unsigned int to match the firmware's allocation. */
 #define HAL_ERR_CLEAR(err_addr) do { if (err_addr) *(unsigned int *)(err_addr) = 0; } while (0)
+#define HAL_FLASH_ERR_INVALID 1
 
 int flash_read(void *src, void *dest, unsigned int len, void **err_addr) {
-    unsigned char *s = hal_flash_xlate(src);
+    unsigned char *s = hal_flash_xlate(src, len);
+    if (!s) return HAL_FLASH_ERR_INVALID;
     memcpy(dest, s, len);
     HAL_ERR_CLEAR(err_addr);
     return 0;
 }
 
 int flash_erase(void *dest, unsigned int len, void **err_addr) {
-    unsigned char *d = hal_flash_xlate(dest);
+    unsigned char *d = hal_flash_xlate(dest, len);
+    if (!d) return HAL_FLASH_ERR_INVALID;
     memset(d, 0xFF, len);  /* erased flash reads as 0xFF */
     HAL_ERR_CLEAR(err_addr);
     return 0;
 }
 
 int flash_program(void *dest, void *src, unsigned int len, void **err_addr) {
-    unsigned char *d = hal_flash_xlate(dest);
+    unsigned char *d = hal_flash_xlate(dest, len);
+    if (!d) return HAL_FLASH_ERR_INVALID;
     memcpy(d, src, len);
     HAL_ERR_CLEAR(err_addr);
     return 0;
