@@ -17,7 +17,7 @@ extern cyg_alarm page_refreshAlarm_obj;
 extern void page_refreshAlarm_handler(cyg_handle_t, cyg_addrword_t);
 
 /* The host renderer owns periodic page refresh and blinking. Skip only
- * the alarm pristine firmware creates; patched firmware leaves it cleared. */
+ * the page-refresh alarm; all other firmware alarms retain HAL behavior. */
 static void host_cyg_alarm_initialize(cyg_handle_t handle,
                                       cyg_tick_count_t trigger,
                                       cyg_tick_count_t interval) {
@@ -55,8 +55,8 @@ static void host_cyg_alarm_initialize(cyg_handle_t handle,
 #undef midi_send_event
 #undef cyg_alarm_initialize
 
-/* Re-arm the host timer with the firmware reset and retain the pristine
- * overload threshold instead of the firmware's host stub. */
+/* Re-arm the host timer with the firmware reset and retain the firmware
+ * overload threshold. */
 void cpu_load_reset(unsigned int timerStartTicks, unsigned int timerPeriodTicks) {
     firmware_cpu_load_reset(timerStartTicks, timerPeriodTicks);
     hal_cpu_load_timer_reset(timerStartTicks);
