@@ -326,6 +326,9 @@ static int start_sequencer_thread(void) {
 /* State save/load (PersistentV2 format)                         */
 /* ============================================================ */
 
+/* State files are host-endian: this record header and the PersistentV2
+ * payload are both native-layout dumps, so files only load on the
+ * architecture that wrote them. */
 static int write_state_record(FILE *f, const char *tag, const card8 *buf, unsigned sz) {
     return fwrite(tag, 1, 4, f) == 4 &&
            fwrite(&sz, 4, 1, f) == 1 &&
