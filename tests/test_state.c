@@ -116,6 +116,62 @@ static void test_roundtrip(void) {
     unlink(path);
 }
 
+static void test_truncated_state(void) {
+    const char *path = "build/test_state_truncated.bin";
+
+    unlink(path);
+    save_state(path);
+
+    /* Cut inside the GRID payload: no complete record, nothing may import. */
+    if (truncate(path, 8 + (long)sizeof(GridPersistentV2) / 2) != 0) exit(2);
+    g_oct_state_loaded = 0;
+    load_state(path);
+    check(!g_oct_state_loaded, "truncated grid record was accepted");
+    unlink(path);
+}
+
+static void test_trailing_garbage(void) {
+    const char *path = "build/test_state_tail.bin";
+    FILE *f;
+
+    unlink(path);
+    Page_repository[0].Track[0]->attr_PIT = 37;
+    save_state(path);
+
+    f = fopen(path, "ab");
+    if (!f) exit(2);
+    fwrite("xyz", 1, 3, f);
+    fclose(f);
+
+    Page_repository[0].Track[0]->attr_PIT = 91;
+    g_oct_state_loaded = 0;
+    load_state(path);
+    check(g_oct_state_loaded, "state with trailing garbage was not loaded");
+    check(Page_repository[0].Track[0]->attr_PIT == 37,
+          "state with trailing garbage lost track pitch");
+    unlink(path);
+}
+
+static void test_skips_unknown_records(void) {
+    const char *path = "build/test_state_junk.bin";
+    card8 data[sizeof(PagePersistentV2)];
+    FILE *f;
+
+    make_page(data);
+    f = fopen(path, "wb");
+    if (!f) exit(2);
+    write_record(f, "JUNK", data, 16);
+    write_record(f, "PAGE", data, sizeof(PagePersistentV2));
+    fclose(f);
+
+    reset_loaded_flag();
+    load_state(path);
+    check(g_oct_state_loaded, "page after unknown record was not loaded");
+    check(Page_repository[0].Track[0]->attr_PIT == 37,
+          "page after unknown record lost track pitch");
+    unlink(path);
+}
+
 static void *state_save_worker(void *arg) {
     int i;
     (void)arg;
@@ -191,6 +247,9 @@ int main(void) {
     test_valid_page();
     test_invalid_pages();
     test_roundtrip();
+    test_truncated_state();
+    test_trailing_garbage();
+    test_skips_unknown_records();
     test_concurrent_saves();
     test_atomic_failure();
 

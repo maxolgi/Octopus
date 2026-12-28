@@ -489,24 +489,49 @@ static void assign_loaded_track_pointers(void) {
 }
 
 static void load_state(const char *filepath) {
-    FILE *f = fopen(filepath, "rb");
     extern void PersPageImport(const card8*, size_t, Pagestruct*);
     extern void PersGridImport(const card8*, size_t);
+    extern void Page_repository_assign_Steps(void);
 
+    FILE *f = fopen(filepath, "rb");
     char tag[4];
+    card8 *data = NULL;
+    size_t size = 0, pos = 0;
     unsigned sz;
     int pages_loaded = 0, grid_loaded = 0;
 
     if (!f) return;
+
+    /* The MIDI input thread is already running; keep file I/O off the
+     * scheduler lock and parse only the in-memory copy (mirrors save_state). */
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long len = ftell(f);
+        if (len >= 0) size = (size_t)len;
+    }
+    data = malloc(size ? size : 1);
+    if (fseek(f, 0, SEEK_SET) != 0 || !data ||
+        (size > 0 && fread(data, 1, size, f) != size)) {
+        fprintf(stderr, "engine: cannot read state file '%s'\n", filepath);
+        free(data);
+        fclose(f);
+        return;
+    }
+    fclose(f);
+
     cyg_scheduler_lock();
 
-    while (fread(tag, 1, 4, f) == 4 && fread(&sz, 4, 1, f) == 1) {
+    while (pos + 8 <= size) {
         card8 buf[65536];
         unsigned page_index = 0;
         int is_grid, is_page;
 
+        memcpy(tag, data + pos, 4);
+        memcpy(&sz, data + pos + 4, 4);
+        pos += 8;
         if (sz > sizeof(buf)) break;
-        if (fread(buf, 1, sz, f) != sz) break;
+        if (size - pos < sz) break;
+        memcpy(buf, data + pos, sz);
+        pos += sz;
 
         is_grid = memcmp(tag, "GRID", 4) == 0;
         is_page = memcmp(tag, "PAGE", 4) == 0;
@@ -531,12 +556,11 @@ static void load_state(const char *filepath) {
     }
 
     /* Pointer assignment must not reset imported track attributes. */
-    extern void Page_repository_assign_Steps(void);
     Page_repository_assign_Steps();
     assign_loaded_track_pointers();
 
-    fclose(f);
     cyg_scheduler_unlock();
+    free(data);
     fprintf(stderr, "engine: state loaded (%d pages, grid=%d)\n", pages_loaded, grid_loaded);
     if (pages_loaded > 0 || grid_loaded > 0)
         g_oct_state_loaded = 1;
