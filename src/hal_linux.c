@@ -377,11 +377,8 @@ static int hal_alarm_count = 0;
 typedef struct {
     cyg_alarm *alarm;
     pthread_mutex_t lock;
-    pthread_cond_t callback_done;
-    pthread_t callback_tid;
     unsigned long generation;
     cyg_tick_count_t interval;
-    int callback_active;
     int watcher_started;
     int shutdown;
 #ifdef _WIN32
@@ -427,14 +424,6 @@ static void hal_alarm_clear_wake(hal_alarm_control *control) {
 #endif
 }
 
-/* The caller holds lock. Self-rearm/disable must not wait for its own callback. */
-static void hal_alarm_wait_callback(hal_alarm_control *control) {
-    while (control->callback_active &&
-           !pthread_equal(pthread_self(), control->callback_tid)) {
-        pthread_cond_wait(&control->callback_done, &control->lock);
-    }
-}
-
 static void hal_alarm_disarm(cyg_alarm *alarm) {
 #ifdef _WIN32
     if (alarm->htimer) CancelWaitableTimer(alarm->htimer);
@@ -454,7 +443,9 @@ static void hal_alarm_drain_timer(cyg_alarm *alarm) {
         }
     }
 #else
-    (void)alarm;
+    /* CancelWaitableTimer leaves a pending signal; consume it so a
+     * re-armed timer cannot fire the handler one period early. */
+    if (alarm->htimer) WaitForSingleObject(alarm->htimer, 0);
 #endif
 }
 
@@ -575,16 +566,28 @@ static void *hal_alarm_watcher(void *arg) {
             hal_alarm_disarm(alarm);
             hal_alarm_drain_timer(alarm);
         }
-        if (alarm->handler) {
-            control->callback_tid = pthread_self();
-            control->callback_active = 1;
+        if (!alarm->handler) {
             pthread_mutex_unlock(&control->lock);
-            alarm->handler(alarm->handle, alarm->data);
-            pthread_mutex_lock(&control->lock);
-            control->callback_active = 0;
-            pthread_cond_broadcast(&control->callback_done);
+            continue;
+        }
+
+        /* eCos delivers alarm callbacks from counter-tick context with
+         * the scheduler locked, so handlers are serialized against key
+         * dispatch and the sequencer like any other firmware entry
+         * point. Re-check the generation after taking the lock: a
+         * re-arm or disable that ran during the wait owns the next
+         * callback, so drop this stale wakeup. */
+        pthread_mutex_unlock(&control->lock);
+        cyg_scheduler_lock();
+        pthread_mutex_lock(&control->lock);
+        if (generation != control->generation) {
+            pthread_mutex_unlock(&control->lock);
+            cyg_scheduler_unlock();
+            continue;
         }
         pthread_mutex_unlock(&control->lock);
+        alarm->handler(alarm->handle, alarm->data);
+        cyg_scheduler_unlock();
     }
     return NULL;
 }
@@ -640,18 +643,12 @@ void cyg_alarm_create(
         fprintf(stderr, "hal_linux: WARNING: alarm mutex init failed\n");
         return;
     }
-    if (pthread_cond_init(&control->callback_done, NULL) != 0) {
-        fprintf(stderr, "hal_linux: WARNING: alarm condition init failed\n");
-        pthread_mutex_destroy(&control->lock);
-        return;
-    }
 
 #ifdef _WIN32
     control->wake_event = CreateEventW(NULL, FALSE, FALSE, NULL);
     if (!control->wake_event) {
         fprintf(stderr, "hal_linux: WARNING: CreateEvent failed\n");
         CloseHandle(alarm_obj->htimer);
-        pthread_cond_destroy(&control->callback_done);
         pthread_mutex_destroy(&control->lock);
         return;
     }
@@ -659,7 +656,6 @@ void cyg_alarm_create(
     if (pipe(control->wake_fds) != 0) {
         fprintf(stderr, "hal_linux: WARNING: alarm wake pipe failed\n");
         close(alarm_obj->tfd);
-        pthread_cond_destroy(&control->callback_done);
         pthread_mutex_destroy(&control->lock);
         return;
     }
@@ -685,7 +681,6 @@ void cyg_alarm_initialize(cyg_handle_t handle, cyg_tick_count_t trigger, cyg_tic
     control = &hal_alarm_controls[handle];
 
     pthread_mutex_lock(&control->lock);
-    hal_alarm_wait_callback(control);
     control->generation++;
     control->interval = interval;
     alarm->active = 1;
@@ -720,7 +715,6 @@ void cyg_alarm_disable(cyg_handle_t handle) {
     control = &hal_alarm_controls[handle];
 
     pthread_mutex_lock(&control->lock);
-    hal_alarm_wait_callback(control);
     alarm->active = 0;
     control->generation++;
     hal_alarm_disarm(alarm);
@@ -738,7 +732,6 @@ void hal_alarm_shutdown(void) {
         if (!alarm) continue;
 
         pthread_mutex_lock(&control->lock);
-        hal_alarm_wait_callback(control);
         control->shutdown = 1;
         alarm->active = 0;
         control->generation++;
@@ -782,7 +775,6 @@ void hal_alarm_shutdown(void) {
         }
 #endif
         pthread_mutex_unlock(&control->lock);
-        pthread_cond_destroy(&control->callback_done);
         pthread_mutex_destroy(&control->lock);
         hal_alarm_registry[i] = NULL;
     }
