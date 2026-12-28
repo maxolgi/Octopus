@@ -13,6 +13,10 @@
 #endif
 #include <limits.h>
 
+/* Sentinel for create calls that fail: every handle lookup rejects
+ * values >= the registry count, so a failed object stays inert. */
+#define HAL_INVALID_HANDLE ((cyg_handle_t)-1)
+
 /* Global state */
 int hal_debug_enabled = 0;
 unsigned long long hal_clock_counter = 0;
@@ -183,10 +187,6 @@ void cyg_thread_create(
     /* We do NOT create the pthread yet — that happens on cyg_thread_resume */
 }
 
-/* We need to store the thread args until resume. Simplest: use a small registry */
-#define HAL_MAX_THREADS 32
-static hal_thread_arg_t *hal_pending_args[HAL_MAX_THREADS];
-
 void cyg_thread_resume(cyg_handle_t handle) {
     cyg_thread *thread_obj = (cyg_thread *)(uintptr_t)handle;
     if (!thread_obj->started) return;
@@ -198,8 +198,11 @@ void cyg_thread_resume(cyg_handle_t handle) {
 
     /* Create the pthread */
     if (pthread_create(&thread_obj->tid, NULL, hal_thread_trampoline, targ) != 0) {
-        fprintf(stderr, "hal_linux: FATAL: pthread_create failed for '%s'\n", thread_obj->name);
-        abort();
+        fprintf(stderr, "hal_linux: ERROR: pthread_create failed; thread '%s' not started\n",
+                thread_obj->name);
+        free(targ);
+        thread_obj->started = 0;
+        return;
     }
 }
 
@@ -234,6 +237,16 @@ static cyg_mbox *hal_mbox_registry[HAL_MAX_MBOXS];
 static int hal_mbox_count = 0;
 
 void cyg_mbox_create(cyg_handle_t *handle, cyg_mbox *mbox) {
+    int idx;
+
+    *handle = HAL_INVALID_HANDLE;
+
+    if (hal_mbox_count >= HAL_MAX_MBOXS) {
+        fprintf(stderr, "hal_linux: ERROR: mailbox registry full (%d)\n",
+                HAL_MAX_MBOXS);
+        return;
+    }
+
 #ifdef _WIN32
     InitializeCriticalSection(&mbox->cs);
     InitializeConditionVariable(&mbox->cv);
@@ -244,8 +257,8 @@ void cyg_mbox_create(cyg_handle_t *handle, cyg_mbox *mbox) {
 #else
     int fds[2];
     if (pipe(fds) != 0) {
-        fprintf(stderr, "hal_linux: FATAL: pipe() failed for mbox\n");
-        abort();
+        fprintf(stderr, "hal_linux: ERROR: pipe() failed for mbox\n");
+        return;
     }
     mbox->fd_read = fds[0];
     mbox->fd_write = fds[1];
@@ -255,13 +268,10 @@ void cyg_mbox_create(cyg_handle_t *handle, cyg_mbox *mbox) {
     fcntl(mbox->fd_write, F_SETFL, flags | O_NONBLOCK);
 #endif
 
-    int idx = hal_mbox_count++;
-    if (idx >= HAL_MAX_MBOXS) {
-        fprintf(stderr, "hal_linux: FATAL: too many mailboxes\n");
-        abort();
-    }
+    idx = hal_mbox_count;
     hal_mbox_registry[idx] = mbox;
     *handle = (cyg_handle_t)idx;
+    hal_mbox_count++;
 }
 
 static cyg_mbox *hal_mbox_lookup(cyg_handle_t handle) {
@@ -603,9 +613,14 @@ void cyg_alarm_create(
     hal_alarm_control *control;
     (void)counter;
 
+    /* Set before any early return: callers never check, and a garbage
+     * handle could pass the registry-count guards below. */
+    *handle = HAL_INVALID_HANDLE;
+
     if (hal_alarm_count >= HAL_MAX_ALARMS) {
-        fprintf(stderr, "hal_linux: FATAL: too many alarms\n");
-        abort();
+        fprintf(stderr, "hal_linux: ERROR: alarm registry full (%d)\n",
+                HAL_MAX_ALARMS);
+        return;
     }
 
     alarm_obj->handler = alarm_fn;
