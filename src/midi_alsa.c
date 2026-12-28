@@ -428,12 +428,11 @@ int midi_enum_devices(int is_input, int idx, char *name, int name_len) {
     snd_seq_t *tmp;
     int count = 0;
     int result = -1;
-    unsigned int want_cap, other_cap;
+    unsigned int want_cap;
 
     if (snd_seq_open(&tmp, "default", SND_SEQ_OPEN_DUPLEX, 0) < 0) return -1;
 
     want_cap = is_input ? SND_SEQ_PORT_CAP_SUBS_READ : SND_SEQ_PORT_CAP_SUBS_WRITE;
-    other_cap = is_input ? SND_SEQ_PORT_CAP_SUBS_WRITE : SND_SEQ_PORT_CAP_SUBS_READ;
 
     {
         snd_seq_client_info_t *cinfo;
@@ -454,8 +453,7 @@ int midi_enum_devices(int is_input, int idx, char *name, int name_len) {
                 while (snd_seq_query_next_port(tmp, pinfo) >= 0) {
                     int port = snd_seq_port_info_get_port(pinfo);
                     unsigned int caps = snd_seq_port_info_get_capability(pinfo);
-                    if ((caps & want_cap) && !(caps & SND_SEQ_PORT_CAP_NO_EXPORT)
-                        && !(caps & other_cap)) {
+                    if ((caps & want_cap) && !(caps & SND_SEQ_PORT_CAP_NO_EXPORT)) {
                         if (count == idx) {
                             snprintf(name, name_len, "%s:%d %s", cname, port,
                                      snd_seq_port_info_get_name(pinfo));
