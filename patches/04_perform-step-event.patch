@@ -1,0 +1,17 @@
+diff --git a/OCT_OS/_OCT_Player/perform_step_event.h b/OCT_OS/_OCT_Player/perform_step_event.h
+index 6873ce3..029e73a 100644
+--- a/OCT_OS/_OCT_Player/perform_step_event.h
++++ b/OCT_OS/_OCT_Player/perform_step_event.h
+@@ -283,6 +283,12 @@ void perform_step_event( 	Stepstruct* in_step,
+ 			break;
+ 	}
+ 
++	// Attributes without an event offset (event_data 11..16, alt-mode
++	// ATTR_DIRECTION) leave target_val unassigned - skip the update.
++	if ( target_val == NULL ){
++		return;
++	}
++
+ #if GROEF
+ 	// Steps that have a non-zero groove parameter experience a random event value
+ 	if ( in_step->attr_GRV != 0 ){

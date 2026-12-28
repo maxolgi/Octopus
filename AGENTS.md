@@ -83,11 +83,12 @@ Key mappings: `cyg_thread_*` → pthread, `cyg_mbox_*` → pipe/ring-buffer, `cy
 
 ## Firmware modifications (correctness only)
 
-Five firmware files contain general correctness fixes in three focused patches:
+Six firmware files contain general correctness fixes in four focused patches:
 
 1. `patches/01_init-memory.patch` — NULL guard in `PAGE_init()` and MIR initialization bounds derived from the array dimensions.
 2. `patches/02_mir-clear.patch` — clear MIR with `sizeof(MIR)` instead of the incorrect fixed byte count.
 3. `patches/03_keyboard-transpose.patch` — size and initialize the Octopus transpose event arrays so `ATTR_MIDITCH` stays in bounds.
+4. `patches/04_perform-step-event.patch` — skip step events whose attribute assigns no event offset (NULL `target_val`) instead of dereferencing it.
 
 These are candidates for future upstream PRs. Host integration is not part of the firmware patches: eCos includes resolve through `include/cyg/`, and the host MIR renderer is selected through `include/show_hwdriver.h` and the engine build flags. Generate patches with `diff -u` from the submodule root and store them in `patches/`.
 
