@@ -576,6 +576,7 @@ static void *osc_thread_func(void *arg) {
 #endif
         );
         OSC_CLOSE(osc_sockfd);
+        osc_sockfd = -1;
         return NULL;
     }
 
@@ -646,24 +647,21 @@ int osc_server_init(int port) {
 
 void osc_server_stop(void) {
     osc_running = 0;
-    if (osc_sockfd >= 0) {
-        shutdown(osc_sockfd,
-#ifdef _WIN32
-                  SD_BOTH
-#else
-                  SHUT_RDWR
-#endif
-        );
-        OSC_CLOSE(osc_sockfd);
-        osc_sockfd = -1;
-    }
     if (osc_thread_started) {
         int rc = pthread_join(osc_thread, NULL);
         if (rc != 0)
             fprintf(stderr, "osc_server: pthread_join failed: %s\n", strerror(rc));
         osc_thread_started = 0;
-#ifdef _WIN32
-        WSACleanup();
-#endif
     }
+    /* The thread owns the socket and closes it on exit; the 200 ms select
+     * timeout bounds the join. Only close after the join — closing earlier
+     * lets the fd number be recycled while the thread is still in
+     * select()/recvfrom(). */
+    if (osc_sockfd >= 0) {
+        OSC_CLOSE(osc_sockfd);
+        osc_sockfd = -1;
+    }
+#ifdef _WIN32
+    WSACleanup();
+#endif
 }
