@@ -145,7 +145,7 @@ Do not `pthread_join` the sequencer thread on Windows — MMCSS cleanup can hang
 
 ## Testing
 
-No automated test suite. Tests are manual Python integration scripts in `tests/`:
+In-process C tests, built and run by make targets in `tests/`: `make test-tap` (MIDI tap + frame callback paths), `make test-midi-input` (physical ALSA input), `make test-virtual-midi` (running-status regression, includes `src/engine.c` directly), `make test-state` (persistence regression, same include trick), and `make bench-realtime` (clock-jitter/note-delay benchmark). Integration tests are manual Python scripts in `tests/`:
 ```bash
 ./build/octopus &                    # start engine first
 python3 tests/test_osc.py            # basic OSC: transport, step toggle, tempo
