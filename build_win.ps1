@@ -79,8 +79,7 @@ $EngineSources = @(
     "src\hal_linux.c",
     "src\midi_winmm.c",
     "src\osc_server.c",
-    "src\osc_render.c",
-    "src\flash_file.c"
+    "src\osc_render.c"
 )
 
 $StandaloneSources = $EngineSources + @("src\engine_main.c")

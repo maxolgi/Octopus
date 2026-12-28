@@ -194,9 +194,6 @@ extern volatile int main_running;
 /* g_oct_hosted — nonzero when running inside the Rust GUI/CLI host */
 extern int g_oct_hosted;
 
-/* Flash file persistence */
-extern void flash_file_save(const char *filepath);
-extern void flash_file_load(const char *filepath);
 /* Firmware flash flush/recall functions */
 extern void Flash_write_all_pages(void);
 extern void Flash_read_all_pages(void);

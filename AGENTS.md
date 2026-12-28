@@ -63,7 +63,6 @@ Only the files in `src/` are compiled as separate object files:
 - `midi_alsa.c` (Linux) / `midi_winmm.c` (Windows) — MIDI backend + `midi_enum_devices()` for the GUI picker
 - `osc_server.c` — OSC input server (raw UDP, no liblo) + shared dispatcher used by `oct_send_osc()`
 - `osc_render.c` — MIR → OSC output bridge + 60 Hz render thread (UDP mode standalone, callback mode hosted)
-- `flash_file.c` — file-based persistence
 
 The engine is one-shot per process: `oct_engine_start()` initializes the firmware once; `oct_engine_stop()` is final (the firmware cannot be re-initialized). `/quit` sets `main_running=0` but does NOT signal the process when hosted (`g_oct_hosted` flag).
 

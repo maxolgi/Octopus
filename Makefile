@@ -30,8 +30,7 @@ ENGINE_SRCS = src/engine.c \
               src/hal_linux.c \
               src/midi_alsa.c \
               src/osc_server.c \
-              src/osc_render.c \
-              src/flash_file.c
+              src/osc_render.c
 
 ENGINE_OBJS = $(ENGINE_SRCS:.c=.o)
 ENGINE_DEPS = $(ENGINE_OBJS:.o=.d) src/engine_main.d
