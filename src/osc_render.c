@@ -197,7 +197,8 @@ static volatile int render_running = 0;
 static int render_thread_started = 0;
 static pthread_t render_pthread;
 
-/* Blink phase counter. At 60 Hz, toggling every 4 frames ≈ 7.5 Hz blink */
+/* Blink phase counter: G_master_blinker toggles every BLINK_FRAMES frames —
+ * 6 times/s at 60 Hz, a 3 Hz blink cycle. */
 #define BLINK_FRAMES 10
 
 static void *render_thread_func(void *arg) {
