@@ -49,6 +49,9 @@ build/octopus: src/engine_main.o build/liboctopus.a
 
 # Suppress quoted-include current-directory lookup for the firmware TU so
 # include/show_hwdriver.h replaces the hardware driver with the host renderer.
+# -iquote cannot replace -I-: it does not suppress the includer-directory
+# search, so the firmware's own show_hwdriver.h would win and its
+# VIEWER_show_MIR would collide with osc_render.c's at link time.
 src/engine.o: src/engine.c
 	$(CC) -I- $(CFLAGS) -MMD -MP -c -o $@ $<
 
