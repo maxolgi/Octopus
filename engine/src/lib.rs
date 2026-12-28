@@ -107,12 +107,6 @@ impl Engine {
             return Err("engine already started".into());
         }
 
-        // Frame channel + callback must be in place before engine start.
-        let (tx, rx) = unbounded_channel::<Vec<u8>>();
-        let _ = FRAME_SENDER.set(tx);
-        *FRAME_RECEIVER.lock().unwrap() = Some(rx);
-        unsafe { oct_set_frame_callback(Some(frame_trampoline)) };
-
         let state_path = CString::new(
             opts.state_file
                 .as_ref()
@@ -120,6 +114,16 @@ impl Engine {
                 .unwrap_or_else(|| "octopus_state.bin".to_string()),
         )
         .map_err(|e| e.to_string())?;
+
+        // Frame channel + callback must be in place before engine start. The
+        // sender is never replaced once set, so a repeated start attempt must
+        // fail here instead of feeding frames to a dropped receiver.
+        let (tx, rx) = unbounded_channel::<Vec<u8>>();
+        FRAME_SENDER
+            .set(tx)
+            .map_err(|_| "engine start already attempted (one start per process)".to_string())?;
+        *FRAME_RECEIVER.lock().unwrap() = Some(rx);
+        unsafe { oct_set_frame_callback(Some(frame_trampoline)) };
 
         let copts = COpts {
             osc_udp_port: opts.osc_udp_port as c_int,
