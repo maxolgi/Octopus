@@ -6,7 +6,7 @@ workspace that serves the HTML control surface (egui GUI + headless CLI).
 
 ## Firmware submodule
 
-The original firmware source lives in a git submodule at `firmware/` pointing to a fork of [genoqs-community/source](https://github.com/genoqs-community/source). It contains `OCT_OS/` (Octopus firmware) and `NEMO_OS/` (Nemo firmware). Three patches in `patches/` contain only general Octopus correctness fixes; host integration stays in the host code.
+The original firmware source lives in a git submodule at `firmware/` pointing to a fork of [genoqs-community/source](https://github.com/genoqs-community/source). It contains `OCT_OS/` (Octopus firmware) and `NEMO_OS/` (Nemo firmware). Four patches in `patches/` contain only general Octopus correctness fixes; host integration stays in the host code.
 
 **First-time clone:**
 ```bash
@@ -89,7 +89,7 @@ Six firmware files contain general correctness fixes in four focused patches:
 3. `patches/03_keyboard-transpose.patch` — size and initialize the Octopus transpose event arrays so `ATTR_MIDITCH` stays in bounds.
 4. `patches/04_perform-step-event.patch` — skip step events whose attribute assigns no event offset (NULL `target_val`) instead of dereferencing it.
 
-These are candidates for future upstream PRs. Host integration is not part of the firmware patches: eCos includes resolve through `include/cyg/`, and the host MIR renderer is selected through `include/show_hwdriver.h` and the engine build flags. Generate patches with `diff -u` from the submodule root and store them in `patches/`.
+The instrument firmware is unmaintained upstream, so the patches are not intended for upstream PRs; the pinned firmware (fork `master`) does not include them. The complete fix series is preserved on the firmware submodule's `local-fixes` branch. Host integration is not part of the firmware patches: eCos includes resolve through `include/cyg/`, and the host MIR renderer is selected through `include/show_hwdriver.h` and the engine build flags. Generate patches with `diff -u` from the submodule root and store them in `patches/`.
 
 ## OSC protocol
 
