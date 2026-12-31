@@ -166,6 +166,10 @@ oct_midi_cb_t g_oct_midi_tap = NULL;
 /* State file path (may be overridden by opts) */
 char g_oct_state_path[512] = "octopus_state.bin";
 
+/* Firmware's G_TIMER_REFILL_update() writes this; host timing uses
+ * G_TIMER_REFILL directly, but the symbol must exist for the link. */
+volatile long g_tick_ns = 0;
+
 static void *sequencer_thread_func(void *arg) {
     (void)arg;
 
