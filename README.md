@@ -3,7 +3,8 @@
 A faithful port of the Genoqs Octopus MIDI sequencer firmware to Linux and
 Windows, using ALSA/winmm for MIDI I/O and OSC for the control surface.
 
-> **Also available:** a VCV Rack plugin in [`rack/`](rack/README.md) — the same
+> **Also available:** a VCV Rack plugin in
+> [`Octopus-rack`](https://github.com/maxolgi/Octopus-rack) — the same
 > engine hosted in-process with a Rack-native control surface and polyphonic
 > CV/Gate outputs.
 

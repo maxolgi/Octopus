@@ -34,7 +34,6 @@ octopus_state.bin
 __pycache__/
 *.pyc
 
-# VCV Rack plugin vendored SDK
-rack/vendor/
-rack/build/
-rack/dist/
+# VCV Rack plugin — moved to the Octopus-rack repo; the local directory
+# stays on disk untracked for read-only users
+/rack/
